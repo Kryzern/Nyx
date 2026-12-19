@@ -474,7 +474,10 @@ def _parse_clause(text: str, *, settled: bool, end_ok: bool) -> Spec | None:
             return Spec("search", name="youtube", query=q,
                         url=_SEARCH["youtube"].format(q=quote_plus(q)))
     m = _PLAY_ANY.match(text)
-    if m and ok_end(m):
+    # 12-19 live: "play Sawadika by Lisa" with Spotify open began a YouTube search, then the model
+    # went back to Spotify. A bare "play X" names no site, so the guess is off (SLIP_PLAY_GUESS=1
+    # turns it back on); the model, which sees what's open, picks where to play it.
+    if m and ok_end(m) and os.environ.get("SLIP_PLAY_GUESS", "0") == "1":
         q = _clean_query(m.group("query"))
         q = re.sub(r"^(?:some|the|a)\s+", "", q, flags=re.I).strip()
         bad = {"it", "this", "that", "one", "them", "something", "anything", "music", "song",
