@@ -180,25 +180,19 @@ class VoiceReplyTests(unittest.TestCase):
         self.assertEqual(len(speculate_all("Search YouTube for lo-fi beats and play one.")), 1)
         self.assertEqual(speculate_all("close the window"), [])
         self.assertEqual(speculate_all("close chrome"), [])
-        # "open a new tab" is not an app named "a new"; close + play both fire early
+        # "open a new tab" is not an app named "a new"; close fires early, bare "play X"
+        # without a named site is left to the model (cc89cc7: do not guess YouTube)
         self.assertEqual(
             speculate_all("Open a new tab, close Solitude, and play Back in Black by AC/DC."),
-            [Spec("close_tab", query="solitude"),
-             Spec("play", name="youtube", query="Back in Black by AC/DC",
-                  url="https://www.youtube.com/results?search_query=Back+in+Black+by+AC%2FDC")])
+            [Spec("close_tab", query="solitude")])
         self.assertEqual(
             speculate_all("Open a new tab and play Back in Black on YouTube."),
             [Spec("search", name="youtube", query="Back in Black",
                   url="https://www.youtube.com/results?search_query=Back+in+Black")])
-        self.assertEqual(
-            speculate_all("Play lo-fi beats."),
-            [Spec("play", name="youtube", query="lo-fi beats",
-                  url="https://www.youtube.com/results?search_query=lo-fi+beats")])
+        self.assertEqual(speculate_all("Play lo-fi beats."), [])
         self.assertEqual(
             speculate_all("Actually, can you close this tab and play Back in Black by AC/DC?"),
-            [Spec("close_current_tab"),
-             Spec("play", name="youtube", query="Back in Black by AC/DC",
-                  url="https://www.youtube.com/results?search_query=Back+in+Black+by+AC%2FDC")])
+            [Spec("close_current_tab")])
         self.assertEqual(speculate_all("play one."), [])
         self.assertEqual(speculate_all("play it."), [])
         self.assertEqual(speculate_all("No, no, play the game until the tile is 64."), [])
@@ -942,3 +936,58 @@ class KeepTabTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpotifyVoiceGuardTests(unittest.TestCase):
+    def test_echo_canceller_records_loud_far_audio(self):
+        import numpy as np
+        from voice import EchoCanceller
+        aec = EchoCanceller()
+        self.assertEqual(aec.last_far_loud_at, 0.0)
+        quiet = np.zeros(320, np.int16).tobytes()
+        aec.far16(quiet)
+        self.assertEqual(aec.last_far_loud_at, 0.0)
+        loud = (np.ones(320, np.float32) * 2000).astype(np.int16).tobytes()
+        aec.far16(loud)
+        self.assertGreater(aec.last_far_loud_at, 0.0)
+
+    def test_audio_transcript_without_mic_speech_is_dropped_when_audio_is_loud(self):
+        import time as _t
+        import v2_stream as V
+        a = V.StreamAgent.__new__(V.StreamAgent)
+        a.logs = []; a.log = a.logs.append
+        a.heard = []; a._heard_at = 0; a._mute_speech = False; a._hold_claim = False; a._after_nudge = False
+        a._target_quiet = lambda: False
+        a._spec_done = None; a._opened_hosts = set(); a._new_tabs = 0; a._stale_task = False
+        a._spec_turn_ended_at = 0.0; a._awaiting_speech = False; a._spoke_since_user = ""
+        a._task_words = ""; a.goal = ""; a._active = False; a._last_activity = 0
+        a._speaker_ref = None; a._mute_on_turn_end = False; a._reply_text = ""
+        a._said_since_act = ""; a._last_said = ""; a._acting = False; a._hold_since = None
+        a._instant = lambda *x, **k: None; a.overlay = None; a._said_recent = []
+        a._last_onset_at = 0.0
+        a._open_call = None
+        a._spec_done = None
+        a._stale_task = False
+        a._busy = False
+        a.desk = SimpleNamespace(execute=False)
+        a._task_live = False
+        a._early_for = None
+        a._last_said = ""
+
+        class AEC:
+            last_far_loud_at = _t.monotonic()
+
+        class Det:
+            _speaking = False
+
+        class Mic:
+            aec = AEC(); detector = Det(); _utterance_end = -1e9; preroll_info = None
+
+        a._mic = Mic()
+        a._on_server_content({"input_transcription": {"text": "Switch to 'KryHits'."}}, None)
+        self.assertEqual(a.heard, [])
+        self.assertTrue(any("no mic speech" in x for x in a.logs))
+        # Real speech (local onset just now) is accepted even while music is loud.
+        a._last_onset_at = _t.perf_counter()
+        a._on_server_content({"input_transcription": {"text": "play Thunderstruck"}}, None)
+        self.assertEqual(a.heard, ["play Thunderstruck"])

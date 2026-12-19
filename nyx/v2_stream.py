@@ -76,7 +76,11 @@ STREAM_INSTRUCTION = (
     "Wait for each act result before the next call: the result arrives only after the "
     "screen has updated, so the latest video frame already shows your last action. Never "
     "repeat an action whose effect is already visible. Use target_label with the exact "
-    "control name from 'Visible controls'. PLAN FIRST: when you know the whole sequence, send "
+    "control name from 'Visible controls'. When a list has several similar results (covers, "
+    "live, remixes, 'made famous by', other artists), pick the row whose title AND artist match "
+    "the request; never click a bare 'Play <title>' button when several versions exist. After "
+    "starting media, read the 'Now playing' line and call done only if it names the requested "
+    "artist and title. PLAN FIRST: when you know the whole sequence, send "
     "it in ONE act call as steps[] (up to 8 steps on a stable surface), e.g. One, Two, Plus, "
     "Three, Zero, Equals. Include intentional repeats within one batch. "
     "Every result says where the text cursor is (text_cursor): if it is already blinking in the field you "
@@ -291,7 +295,9 @@ VOICE_INSTRUCTION = (
     "'Sure' or 'Okay', and never say it after a tool has already run. Then work in silence. "
     "To play a song or video by name, open the original (the artist's or owner's own upload, "
     "official video or track), not a cover, tutorial, lesson, karaoke, reaction or ad, unless "
-    "the user asked for one: read the result's title and channel before you call done. "
+    "the user asked for one: read the result's title and channel before you call done. If the "
+    "results list several versions, click the row that names the requested artist, not a "
+    "generic 'Play <title>' button, and read the 'Now playing' line before calling done. "
     "While working, never describe what you are about to do, are doing or just did, never think "
     "out loud, never say 'let me', 'I'll try', 'oops' or 'it looks like', and never read out "
     "prices or findings before the task is done. Speak again only when: the task is finished "
@@ -946,6 +952,65 @@ def _bar_host(lines: Sequence[str]) -> str:
     return re.sub(r"^(?:https?://)?(?:www\.)?", "", m.group(1).casefold()).split("/")[0] if m else ""
 
 
+_PLAY_STOP = frozenset(
+    "play playing played song songs track tracks music listen listening watch watching put on the a an some "
+    "please can could would will you me my i to of in on at for and then now this that it its it's one official "
+    "video audio version radio album artist by from with start go back switch yeah yes no actually just also too "
+    "again".split())
+_NOW_PLAYING_RE = re.compile(r"Now playing:\s*([^|\n]+)", re.I)
+
+
+def now_playing(screen_text: Any) -> str:
+    joined = " | ".join(str(x) for x in screen_text) if isinstance(screen_text, (list, tuple)) else str(screen_text or "")
+    m = _NOW_PLAYING_RE.search(joined)
+    return m.group(1).strip(" |") if m else ""
+
+
+def _sig_tokens(text: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", (text or "").casefold())
+            if len(w) >= 2 and w not in _PLAY_STOP]
+
+
+def playback_mismatch(goal: str, screen_text: Any) -> str | None:
+    """The player says 'Now playing: X', and X does not match what the user asked to play
+    (live 12-19 Spotify: asked for Thunderstruck by AC/DC, played 2CELLOS and claimed AC/DC)."""
+    now = now_playing(screen_text)
+    if not now:
+        return None
+    g = goal or ""
+    asks_play = bool(re.search(r"\b(play|listen|put on|watch)\b", g, re.I))
+    m = re.search(r"\bby\s+([A-Za-z0-9][A-Za-z0-9&' ./-]{0,40})", g, re.I)
+    if not asks_play:
+        # STT may drop "play" ("Fischer Thunderstruck by AC/DC"): an artist phrase on a media
+        # page still means play unless the user is asking a question about it.
+        if not m or re.search(r"\?|^\s*(?:who|what|which|when|where|why|how)\b", g, re.I):
+            return None
+    now_t = set(_sig_tokens(now))
+    if m:
+        artist = re.split(r"[,.;!?]|\b(?:on|in|at|yeah|please|and then)\b", m.group(1), flags=re.I)[0]
+        at = _sig_tokens(artist)
+        if at and not all(w in now_t for w in at):
+            return (f"The player now says 'Now playing: {now}', which does not match the artist asked for "
+                    f"({artist.strip()}). Do not say it is playing. Find the exact result row for that artist "
+                    "and track (the row naming both, not a generic Play button), start it, and check the "
+                    "'Now playing' line before calling done.")
+    wanted = _sig_tokens(g)
+    if wanted and not (set(wanted) & now_t):
+        return (f"The player now says 'Now playing: {now}', which does not match the request "
+                f"({g.strip()[:120]}). Do not say it is playing. Pick the exact matching result row, or "
+                "search again, then check the 'Now playing' line before calling done.")
+    return None
+
+
+_CANVAS_HINT = re.compile(r"excalidraw|drawing canvas|canvas actions|draw\.io|diagrams\.net|tldraw|whiteboard|figma|canva", re.I)
+
+
+def looks_like_canvas(title: str = "", listing: str = "", text: Sequence[str] = ()) -> bool:
+    """True when the screen is a drawing canvas (Excalidraw etc.), not just any app with text."""
+    blob = " ".join([title or "", listing or "", " ".join(str(t) for t in (text or ()))])
+    return bool(_CANVAS_HINT.search(blob))
+
+
 _BAR_KEYS = ("ctrl+l", "alt+d", "f6", "ctrl+k", "ctrl+e")
 _IN_PLACE_TAB = re.compile(
     r"\b(?:in|on|into)\s+(?:this|the\s+current|the\s+same|current|same)\s+tab\b"
@@ -1035,7 +1100,7 @@ def arrival_note(actions: Sequence[Any], before: Sequence[str], now: Sequence[st
     seen["_left"][h0] = (seen["_left"].get(h0, (0, ""))[0] + 1, h1)
     note = (f"SUCCESS: the link worked. It opened {title!r} on {h1}, in this tab. This page IS where that link "
             f"leads (link lists such as news sites send you to the item on its own site), so you are done with "
-            f"{h0}. Do not reopen it or switch tabs: read this page (scroll or find) and answer from it.")
+            f"{h0}. Do not reopen it: read this page (scroll or find) and answer from it.")
     if seen[h1] > 1:
         note += f" You have opened this same page {seen[h1]} times now."
     return note
@@ -2102,6 +2167,26 @@ def toggled_controls(old_listing: str, new_listing: str) -> list[str]:
     return out
 
 
+def toggle_matches_actions(flip: str, actions: Sequence[Any]) -> bool:
+    """Only report a play/pause-style flip as the last step's effect when it names the clicked
+    control (live 12-19 Spotify: clicking Play Thunderstruck reported 'Pause KryHits' flipping)."""
+    m = re.match(r"'(.+?)' now reads '(.+?)'", flip or "")
+    if not m:
+        return False
+    tw = {w for pair in _TOGGLE_PAIRS for w in pair}
+    rest = lambda t: set(re.findall(r"[a-z]+", (t or "").lower())) - tw
+    flip_rest = rest(m.group(1)) | rest(m.group(2))
+    clicked = [str(getattr(a, "target_label", "") or "") for a in actions
+               if getattr(a, "op", "") in ("click", "double") and getattr(a, "target_label", None)]
+    if not clicked:
+        return False
+    for c in clicked:
+        c_rest = rest(c.split(":", 1)[-1])
+        if not c_rest or not flip_rest or (c_rest & flip_rest):
+            return True
+    return False
+
+
 def evidence_on_screen(evidence: str, screen: str) -> bool:
     """Do the words the model quotes as proof appear on screen? Paraphrase-tolerant: night
     12-16 (web-store), "Cart: 2 items" was refused because the page said "Cart (2)", and the
@@ -2961,7 +3046,7 @@ class StreamAgent:
             return True
         # Speech before the session was ready (the early mic's held audio) counts for the first task.
         info = getattr(getattr(self, "_mic", None), "preroll_info", None) or {}
-        return not self.heard and info.get("speech_at_s") is not None
+        return not getattr(self, "heard", []) and info.get("speech_at_s") is not None
 
     def _target_gone(self) -> bool:
         """The pinned target window was closed (live 12-18: a bad Btn:Close shut Chrome; the
@@ -3145,6 +3230,25 @@ class StreamAgent:
             if words and mine and len(words) <= 8 and sum(w in mine for w in words) >= max(1, round(0.8 * len(words))):
                 self.log(f"[echo] ignored its own words heard back: {heard.strip()!r}")
                 heard = ""
+        if heard and heard.strip() and os.environ.get("SLIP_AUDIO_ECHO", "1") != "0":
+            # 12-19 Spotify: music playing through the speakers made Gemini transcribe "Switch to
+            # 'KryHits'" (never spoken, no mic onset) and later its own TTS. When system audio is
+            # loud right now, accept a transcript only if the local mic actually heard speech.
+            mic = getattr(self, "_mic", None)
+            aec = getattr(mic, "aec", None) if mic is not None else None
+            loud_at = getattr(aec, "last_far_loud_at", 0.0) if aec is not None else 0.0
+            if loud_at and time.monotonic() - loud_at < 2.0:
+                now_pc = time.perf_counter()
+                mic_spoke = (
+                    now_pc - getattr(self, "_last_onset_at", 0.0) <= 5.0
+                    or getattr(getattr(mic, "detector", None), "_speaking", False)
+                    or time.monotonic() - getattr(mic, "_utterance_end", 0.0) <= 4.0
+                    or (not self.heard and (getattr(mic, "preroll_info", None) or {}).get("speech_at_s") is not None)
+                )
+                if not mic_spoke:
+                    self.log(f"[echo] ignored a transcript while audio was playing, with no mic speech: "
+                             f"{heard.strip()!r}")
+                    heard = ""
         if heard and heard.strip():
             if self.heard and not self.heard[-1].endswith((".", "?", "!")) and time.perf_counter() - getattr(self, "_heard_at", 0) < 2.0:
                 self.heard[-1] += heard
@@ -3156,6 +3260,7 @@ class StreamAgent:
                 self._new_tabs = 0
                 self._stale_task = False
                 self._spec_turn_ended_at = 0.0
+                self._playback_bounced = False
             self._heard_at = time.perf_counter()
             self._awaiting_speech = False
             self._mute_speech = False                 # the user spoke again: speak to them
@@ -3994,6 +4099,7 @@ class StreamAgent:
         self._new_tabs = 0
         self._stale_task = False
         self._spec_turn_ended_at = 0.0
+        self._playback_bounced = False
         self.answer = ""
         self._verified_once = False
         self._acted_since_verify = False
@@ -4267,6 +4373,8 @@ class StreamAgent:
         if sent is None:
             sent = self._last_sent = {}
         result = dict(result)
+        act_actions = getattr(self, "_last_act_actions", ()) or ()
+        self._last_act_actions = ()
         added = getattr(self, "_user_added", "")
         if added:
             self._user_added = ""
@@ -4276,10 +4384,7 @@ class StreamAgent:
         self._clicked_on = None
         canvas = False
         if os.environ.get("SLIP_CANVAS_NOTE", "1") != "0":
-            try:
-                canvas = bool(result.get("drawn_so_far") or self._ledger().summary())
-            except Exception:
-                canvas = bool(result.get("drawn_so_far"))
+            canvas = bool(result.get("drawn_so_far"))
             if canvas:
                 # Drawing canvas (12-18 Excalidraw): a click on empty canvas is the point, so the
                 # "landed on no button or link" hint (and a 'landed on' that named the toolbar's
@@ -4407,6 +4512,7 @@ class StreamAgent:
                 and not str(result.get("status", "")).startswith("refused")):
             flips = toggled_controls(sent.get("visible_controls", getattr(self, "_intro_controls", "")),
                                      result["visible_controls"])
+            flips = [f for f in flips if toggle_matches_actions(f, act_actions)]
             if flips:
                 result["toggled"] = ("; ".join(flips) + ". That is your last step taking effect. Pressing it "
                                      "again would undo it; call done if this was the goal.")
@@ -4881,6 +4987,23 @@ class StreamAgent:
                         out.append(ActionSpec(op="key", keys="delete"))
             if len(out) != len(actions):
                 actions = tuple(out)
+        typed_in_bar = False
+        if any(a.op == "type" and (a.text or "").strip() for a in actions):
+            _ft = next((i for i, a in enumerate(actions) if a.op == "type" and (a.text or "").strip()), None)
+            if _ft is not None:
+                _before = actions[:_ft]
+                _k = lambda a: (a.keys or "").strip().casefold() if a.op == "key" else ""
+                typed_in_bar = (
+                    any(_k(a) in ("ctrl+l", "alt+d", "f6", "ctrl+k", "ctrl+e", "ctrl+t") for a in _before)
+                    or any(a.op in ("click", "double") and _is_bar_label(getattr(a, "target_label", ""))
+                           for a in _before)
+                    or _is_bar_label(getattr(actions[_ft], "target_label", "")))
+                if not typed_in_bar and not any(a.op in ("click", "double") for a in _before):
+                    try:
+                        _cf = await asyncio.to_thread(self._caret_field)
+                    except Exception:
+                        _cf = None
+                    typed_in_bar = bool(_cf) and _cf.casefold().startswith("address and search bar")
         cap = int(os.environ.get("SLIP_SCROLL_CAP", "5") or 0)
         if cap and any(a.op == "scroll" and abs(a.scroll_delta or 0) > cap for a in actions):
             # 12-18 YouTube: one 15-notch scroll jumped past the comments. Look, then go on.
@@ -5294,6 +5417,7 @@ class StreamAgent:
                                 if not self._last_changed else "Repeated too many times; re-plan."),
                     **self._anchor()}, desc
         if (sig == self._last_sig and self._last_changed and self._repeats == 0
+                and getattr(self, "_last_meaningful_changed", True)
                 and os.environ.get("SLIP_REPEAT_CONFIRM", "1") != "0"
                 and any(a.op in ("click", "double") and (a.target_label or "").lower().startswith("btn:")
                         for a in actions)
@@ -5422,13 +5546,14 @@ class StreamAgent:
         if hasattr(self.desk, "hold_focus"):
             self.desk.hold_focus()
         try:
-            return await self._run_segments(actions, sig, desc, text_before, before_frame, approved)
+            return await self._run_segments(actions, sig, desc, text_before, before_frame, approved,
+                                            typed_in_bar=typed_in_bar)
         finally:
             if hasattr(self.desk, "release_focus"):
                 self.desk.release_focus()
 
     async def _run_segments(self, actions, sig, desc, text_before, before_frame,
-                            approved) -> tuple[dict[str, Any], str]:
+                            approved, *, typed_in_bar: bool = False) -> tuple[dict[str, Any], str]:
         results: list[Any] = []
         planned = len(actions)
         start = 0
@@ -5620,8 +5745,6 @@ class StreamAgent:
         # and drew the next shape far off to the right.
         frame_bounds = getattr(self, "_act_bounds", None)
         per_step = [f"{short_action_norm(a, frame_bounds)}:{r.status}" for a, r in zip(actions, results)]
-        self._ledger().record(actions, results, frame_bounds)
-        drawn = self._ledger().summary()
         ok = len(results) == planned and all(r.status == "advanced" for r in results)
         self.done_steps += [short_action_norm(a, frame_bounds) for a, r in zip(actions, results) if r.status == "advanced"]
         failure = {} if ok else {"status": results[-1].status if results else "empty",
@@ -5651,6 +5774,12 @@ class StreamAgent:
                     break
                 text_now = again
         getattr(self, "_tm", []).append(("text_now", time.perf_counter()))
+        title_now = self._window_title()
+        if looks_like_canvas(title_now, listing, text_now):
+            self._ledger().record(actions, results, frame_bounds)
+            drawn = self._ledger().summary()
+        else:
+            drawn = []                              # typed text in Spotify/Docs is not drawn on a canvas
         other_tabs = {}
         if os.environ.get("SLIP_OTHER_TABS", "1") != "0" and self.root:
             # 12-17 resume-apply: with the context trimmed the model forgot the resume as soon as
@@ -5693,6 +5822,29 @@ class StreamAgent:
         # times because nothing told it "Cart: 0 items" had become "Cart: 1 items").
         changed = {"appeared": [t for t in text_now if t not in before_set][:10],
                    "disappeared": [t for t in text_before if t not in now_set][:10]}
+        self._last_meaningful_changed = bool(changed["appeared"] or changed["disappeared"]
+                                             or getattr(self, "_opened_new", False))
+        click_hits: list[str] = []
+        if self.root and any(a.op in ("click", "double", "right") for a in actions):
+            try:
+                _ptr = getattr(self.desk, "_pointer", None)
+                _pos = getattr(_ptr, "position", None) if _ptr is not None else None
+                if _pos is None:
+                    import win32api as _wa
+                    _pos = _wa.GetCursorPos()
+                if _pos:
+                    from v2_agent import describe_point as _dp
+                    click_hits = [await asyncio.to_thread(_dp, tuple(_pos))]
+            except Exception:
+                click_hits = []
+        link_click = (not click_hits) or any(str(h).startswith("Link:") for h in click_hits)
+        arrived_note = None
+        if os.environ.get("SLIP_ARRIVAL_NOTE", "1") != "0" and link_click:
+            arrived_note = arrival_note(actions, text_before, text_now, self._window_title(),
+                                        self.__dict__.setdefault("_arrivals", {}))
+        _np = now_playing(text_now)
+        _pb = playback_mismatch(self.goal or "", text_now) if os.environ.get("SLIP_PLAYBACK_CHECK", "1") != "0" else None
+        self._last_act_actions = tuple(actions)
         blind = getattr(self, "_blind_note", None)
         self._blind_note = None
         picked_note = getattr(self, "_picked_note", None)
@@ -5723,11 +5875,11 @@ class StreamAgent:
                    if any(a.op == "scroll" for a in actions) and not self.__dict__.get("_find_tip_given")
                    and os.environ.get("SLIP_FIND_SCROLL", "1") != "0"
                    and self.__dict__.update(_find_tip_given=True) is None else {}),
-                **({"arrived": av} if os.environ.get("SLIP_ARRIVAL_NOTE", "1") != "0"
-                   and (av := arrival_note(actions, text_before, text_now, self._window_title(),
-                                           self.__dict__.setdefault("_arrivals", {}))) else {}),
-                **({"wrong_address": nv} if os.environ.get("SLIP_NAV_NOTE", "1") != "0"
+                **({"arrived": arrived_note} if arrived_note else {}),
+                **({"wrong_address": nv} if os.environ.get("SLIP_NAV_NOTE", "1") != "0" and typed_in_bar
                    and (nv := nav_note(actions, text_now)) else {}),
+                **({"now_playing": _np} if _np else {}),
+                **({"playback_warning": _pb} if _pb else {}),
                 **({"page_changed_your_text": rw} if os.environ.get("SLIP_REWRITE_NOTE", "1") != "0"
                    and (rw := page_rewrote(actions, text_now)) else {}), **({"drawn_so_far": drawn} if drawn else {}),
                 **({"stopped_before_stroke": mr} if (mr := self.__dict__.pop("_mid_refusal", None)) else {}),
@@ -6831,7 +6983,7 @@ class StreamAgent:
         self._early_waits = 0
         self._lost_confirms = 0
         self._dead_key_acts = 0
-        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
+        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._playback_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
         await self.send_frame()
         obs, _ = self._observation()
         _, listing = self._controls(obs)
@@ -7119,6 +7271,24 @@ class StreamAgent:
                                     self.log(f"[done?] refused: parts left {left}")
                                     self._last_activity = time.perf_counter()
                                     continue
+                                if (os.environ.get("SLIP_PLAYBACK_CHECK", "1") != "0"
+                                        and not getattr(self, "_playback_bounced", False)
+                                        and not self._overridden()
+                                        and re.search(r"\b(play|listen|put on|watch|by)\b",
+                                                      self.goal or goal or "", re.I)):
+                                    try:
+                                        _pb_txt = await asyncio.to_thread(self._viewport_text)
+                                    except Exception:
+                                        _pb_txt = []
+                                    pb = playback_mismatch(self.goal or goal or "", _pb_txt)
+                                    if pb:
+                                        self._playback_bounced = True
+                                        await self._respond(call, {"ok": False, "status": "wrong_playback",
+                                                                   "message": pb, "screen_text_now": _pb_txt,
+                                                                   **self._anchor()})
+                                        self.log("[done?] refused: wrong playback")
+                                        self._last_activity = time.perf_counter()
+                                        continue
                                 prev = (self.tasks_done[-1].get("answer") or "") if getattr(self, "tasks_done", None) else ""
                                 norm_c = lambda x: " ".join(re.findall(r"[a-z0-9]+", (x or "").casefold()))
                                 if (os.environ.get("SLIP_NO_COPY_DONE", "1") != "0" and claim and prev

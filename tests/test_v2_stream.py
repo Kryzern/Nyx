@@ -998,3 +998,60 @@ class CheckboxChangesTests(unittest.TestCase):
         self.assertEqual(out["now_checked"], ["SONIC"])
         self.assertEqual(out["now_UNchecked"], ["AUDIO"])
         self.assertIsNone(V.checkbox_changes(["SONIC [ ]"], ["SONIC [ ]"]))
+
+
+class PlaybackCheckTests(unittest.TestCase):
+    def test_cover_version_is_flagged_when_artist_was_asked(self):
+        import v2_stream as V
+        txt = ["Now playing: Thunderstruck by 2CELLOS", "Search results"]
+        msg = V.playback_mismatch("Fischer Thunderstruck by AC/DC", txt)
+        self.assertIsNotNone(msg)
+        self.assertIn("2CELLOS", msg)
+        self.assertIn("AC/DC", msg)
+        self.assertEqual(V.now_playing(txt), "Thunderstruck by 2CELLOS")
+
+    def test_matching_artist_is_not_flagged(self):
+        import v2_stream as V
+        txt = ["Now playing: Thunderstruck by AC/DC"]
+        self.assertIsNone(V.playback_mismatch("Play Thunderstruck by AC/DC", txt))
+        self.assertIsNone(V.playback_mismatch("play Thunderstruck", ["Now playing: Thunderstruck by 2CELLOS"]))
+
+    def test_no_now_playing_or_not_a_play_request(self):
+        import v2_stream as V
+        self.assertIsNone(V.playback_mismatch("play Thunderstruck by AC/DC", ["Search results"]))
+        self.assertIsNone(V.playback_mismatch("open GitHub", ["Now playing: Thunderstruck by 2CELLOS"]))
+
+
+class CanvasDetectionTests(unittest.TestCase):
+    def test_excalidraw_is_a_canvas_but_spotify_and_docs_are_not(self):
+        import v2_stream as V
+        self.assertTrue(V.looks_like_canvas("Excalidraw Whiteboard - Google Chrome",
+                                            "Visible controls: Doc:Excalidraw Whiteboard, Btn:Rectangle"))
+        self.assertFalse(V.looks_like_canvas("Search for Thunderstruck AC/DC | Spotify - Google Chrome",
+                                             "Visible controls: Btn:Play Thunderstruck, Cmb:What do you want to play?"))
+        self.assertFalse(V.looks_like_canvas("Ethan Dsouza - Google Docs", "Visible controls: Edit:Rename"))
+
+
+class ToggleFilterTests(unittest.TestCase):
+    def test_toggle_only_attributed_to_the_clicked_control(self):
+        from types import SimpleNamespace as NS
+        import v2_stream as V
+        click_thunder = [NS(op="click", target_label="Btn:Play Thunderstruck")]
+        flip = "'Pause KryHits' now reads 'Play KryHits'"
+        self.assertFalse(V.toggle_matches_actions(flip, click_thunder))
+        click_kry = [NS(op="click", target_label="Btn:Play KryHits")]
+        self.assertTrue(V.toggle_matches_actions(flip, click_kry))
+        generic = [NS(op="click", target_label="Btn:Pause")]
+        self.assertTrue(V.toggle_matches_actions("'Pause Back In Black' now reads 'Play Back In Black'", generic))
+        self.assertFalse(V.toggle_matches_actions(flip, [NS(op="key", keys="ctrl+l")]))
+
+
+class ArrivalNoteTests(unittest.TestCase):
+    def test_link_note_does_not_forbid_switching_tabs(self):
+        import v2_stream as V
+        acts = [type("A", (), {"op": "click", "target_label": "Link:Story"})()]
+        note = V.arrival_note(acts, ["Address and search bar = \"news.ycombinator.com\""],
+                              ["Address and search bar = \"example.com/story\""],
+                              "Story - example.com", {})
+        self.assertIn("SUCCESS: the link worked", note)
+        self.assertNotIn("switch tabs", note)

@@ -12,8 +12,10 @@ echo guard, so the agent's own voice does not interrupt it.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import os
 import threading
+import time
 import wave
 from collections import deque
 from pathlib import Path
@@ -62,6 +64,7 @@ class EchoCanceller:
         self._far = np.zeros(0, np.int16)
         self.delay_ms = 0
         self.uses_loopback = False       # SystemAudioRef is feeding the far reference (not Speaker TTS)
+        self.last_far_loud_at = 0.0      # monotonic: when system audio/TTS was last loud
 
     @staticmethod
     def create() -> "EchoCanceller | None":
@@ -78,6 +81,11 @@ class EchoCanceller:
         a = np.frombuffer(pcm16, np.int16)
         if not a.size:
             return
+        try:
+            if float(np.sqrt(np.mean(a.astype(np.float32) ** 2))) > 160.0:
+                self.last_far_loud_at = time.monotonic()
+        except Exception:
+            pass
         with self.lock:
             self._far = np.concatenate([self._far, a])
             while self._far.size >= self.FRAME:
@@ -106,6 +114,88 @@ class EchoCanceller:
         return bytes(out) if out else pcm16
 
 
+class MediaDucker:
+    """Lower other apps' volume while the user is talking (phone-style ducking), then restore.
+    Best effort and off with SLIP_DUCK_MEDIA=0; any failure leaves volumes untouched."""
+
+    LEVEL = 0.22
+    HOLD_S = 0.9
+
+    def __init__(self) -> None:
+        self.until = 0.0
+        self.saved: list[tuple[object, float]] = []
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if os.environ.get("SLIP_DUCK_MEDIA", "1") == "0":
+            return
+        try:
+            import pycaw.pycaw  # noqa: F401
+        except Exception:
+            return
+        self.thread = threading.Thread(target=self._run, name="nyx-media-duck", daemon=True)
+        self.thread.start()
+        atexit.register(self.close)
+
+    def _restore(self) -> None:
+        with self.lock:
+            saved, self.saved = self.saved, []
+        for vol, cur in saved:
+            try:
+                vol.SetMasterVolume(cur, None)
+            except Exception:
+                pass
+
+    def _run(self) -> None:
+        try:
+            import comtypes
+            try:
+                comtypes.CoInitialize()
+            except Exception:
+                pass
+            from pycaw.pycaw import AudioUtilities
+            own = os.getpid()
+            while not self.stop.wait(0.05):
+                if time.monotonic() < self.until:
+                    with self.lock:
+                        if self.saved:
+                            continue
+                    try:
+                        sessions = AudioUtilities.GetAllSessions()
+                    except Exception:
+                        sessions = []
+                    for s in sessions:
+                        try:
+                            if not getattr(s, "Process", None) or getattr(s, "ProcessId", own) == own:
+                                continue
+                            vol = getattr(s, "SimpleAudioVolume", None)
+                            if vol is None:
+                                continue
+                            cur = float(vol.GetMasterVolume())
+                            if cur > self.LEVEL:
+                                vol.SetMasterVolume(self.LEVEL, None)
+                                with self.lock:
+                                    self.saved.append((vol, cur))
+                        except Exception:
+                            continue
+                elif self.saved:
+                    self._restore()
+        except Exception:
+            self._restore()
+        finally:
+            self._restore()
+
+    def poke(self, seconds: float = HOLD_S) -> None:
+        self.until = max(self.until, time.monotonic() + seconds)
+
+    def close(self) -> None:
+        self.stop.set()
+        self.until = 0.0
+        self._restore()
+
+
 class MicSource:
     """Audio blocks for Live. `script` is a list of (start_seconds, wav_path) to play instead
     of the microphone; silence fills the gaps."""
@@ -128,6 +218,7 @@ class MicSource:
         self.stream = None
         self.onsets = 0
         self._task: asyncio.Task | None = None
+        self.ducker: MediaDucker | None = None
 
     # A pause inside one spoken instruction ("...United States. Then submit it.") makes a
     # new onset too. Only speech after a real silence counts as cutting in; otherwise the
@@ -175,6 +266,8 @@ class MicSource:
             if onset:
                 self.onsets += 1
                 self._barge_until = now + 2.5    # the user is talking over it: let them through
+        if self.ducker is not None and (onset or self.detector._speaking):
+            self.ducker.poke(self.ducker.HOLD_S)
         if onset and getattr(self, "_speaker", None) is not None:
             # Possible barge-in: turn its voice down at once, but keep the reply. Words from the
             # user (or Live's own interrupt) confirm it and stop it; a cough, a key or a stray
@@ -196,6 +289,12 @@ class MicSource:
         if self.script:
             self._task = asyncio.create_task(self._play_script())
             return
+        if os.environ.get("SLIP_DUCK_MEDIA", "1") != "0":
+            try:
+                self.ducker = MediaDucker()
+                self.ducker.start()
+            except Exception:
+                self.ducker = None
         import sounddevice as sd
         self.stream = sd.RawInputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="int16",
                                         device=chosen_device("mic"),
@@ -279,6 +378,12 @@ class MicSource:
     def close(self) -> None:
         if self._task:
             self._task.cancel()
+        if self.ducker is not None:
+            try:
+                self.ducker.close()
+            except Exception:
+                pass
+            self.ducker = None
         if self.stream is not None:
             self.stream.stop()
             self.stream.close()
