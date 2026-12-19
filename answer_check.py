@@ -61,6 +61,41 @@ def contradiction(answer: str) -> str | None:
             if all(abs(d - real) > 0.011 for d in diffs):
                 return (f"Your answer gives a difference of ${diffs[0]:,.2f}, but ${prices[0][1]:,.2f} and "
                         f"${prices[1][1]:,.2f} differ by ${real:,.2f}. Recheck the numbers.")
+    import os
+    if os.environ.get("SLIP_ANSWER_WHOLE", "1") != "0":
+        return _whole_answer(answer)
+    return None
+
+
+def _whole_answer(answer: str) -> str | None:
+    """12-19 price-compare: 'Voltcart is cheaper by $22.51. PixelHaus costs $759.00 and Voltcart
+    costs $781.49.' The claim and the prices sit in different sentences: tie each name to the
+    price written right after it anywhere in the answer."""
+    amts = _amounts(answer)
+    prices = [a for a in amts if a[3]]
+    if len(prices) != 2:
+        return None
+    by_name: dict[str, float] = {}
+    for a in prices:
+        m = re.search(r"([A-Z][\w'-]+)(?:'s)?\W+(?:\w+\W+){0,3}$", answer[max(0, a[0] - 40):a[0]])
+        if m:
+            by_name.setdefault(m.group(1).removesuffix("'s"), a[1])
+    for m in _CLAIM.finditer(answer):
+        low = re.fullmatch(_LOW, m.group(1), re.I) is not None
+        sub = re.search(r"([A-Z][\w'-]+)\W+(?:is|are|was|were|would be)?\s*$", answer[max(0, m.start() - 40):m.start()])
+        if not sub or sub.group(1) not in by_name or len(by_name) < 2:
+            continue
+        name, own = sub.group(1), by_name[sub.group(1)]
+        other_name, other = next((k, v) for k, v in by_name.items() if k != name)
+        if low and other < own - 0.004 or not low and other > own + 0.004:
+            word = "lower" if low else "higher"
+            return (f"Your answer says {name} is {m.group(1)}, but it gives {name} ${own:,.2f} and "
+                    f"{other_name} ${other:,.2f}, which is {word}. Recheck which one it is.")
+    diffs = [a[1] for a in amts if a[2]]
+    real = abs(prices[0][1] - prices[1][1])
+    if diffs and all(abs(d - real) > 0.011 for d in diffs):
+        return (f"Your answer gives a difference of ${diffs[0]:,.2f}, but ${prices[0][1]:,.2f} and "
+                f"${prices[1][1]:,.2f} differ by ${real:,.2f}. Recheck the numbers.")
     return None
 
 
@@ -82,3 +117,30 @@ if __name__ == "__main__":
         bad += not ok
         print("ok " if ok else "BAD", bool(got), got or "", "|", text[:70])
     raise SystemExit(bad)
+
+
+_GAP_ASKED = re.compile(r"\bby how much\b|\bhow much (?:more|less|cheaper|bigger|smaller|higher|lower|longer|shorter)\b|"
+                        r"\bhow many more\b|\bhow many fewer\b|\b(?:what(?:'s| is) the |the )?difference\b|\bhow far apart\b", re.I)
+_NUM = re.compile(r"(?<![\w.])\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])\d+(?:\.\d+)?")
+
+
+def gap_missing(goal: str, answer: str) -> str | None:
+    """12-19 price-compare: 'which is cheaper and by how much?' was answered with both prices
+    and no difference. When the request asks for a gap and the answer names two or more
+    amounts but none of them is the gap between two others, say what is missing."""
+    if not goal or not answer or not _GAP_ASKED.search(goal):
+        return None
+    nums = [float(n.replace(",", "")) for n in _NUM.findall(answer)]
+    if len(nums) < 2:
+        return None
+    for i, a in enumerate(nums):
+        for j, b in enumerate(nums):
+            if i < j and any(abs(abs(a - b) - c) < 0.011 for k, c in enumerate(nums) if k not in (i, j)):
+                return None
+    if len(nums) == 2:
+        gap = abs(nums[0] - nums[1])
+        return (f"The request also asks by how much. Your answer gives {nums[0]:,.2f} and {nums[1]:,.2f} "
+                f"but not the difference between them, which is {gap:,.2f}. Call done again with the full answer "
+                "(which one, and by how much).")
+    return ("The request also asks by how much (the difference), and your answer gives the amounts "
+            "but not the difference between them. Work it out and include it, with the rest of the answer.")

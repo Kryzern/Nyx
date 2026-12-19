@@ -4,6 +4,7 @@
 missed when the popup had not opened yet (Country left empty, form submitted)."""
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 
@@ -62,7 +63,15 @@ def select_option(root: int, combo: str, option: str, timeout: float = 2.0) -> t
     if box is None:
         return False, ""
     if _norm(combo_value(box)) == want_o:
-        return True, combo_value(box)
+        # 12-19 web-form: a letter typed into the open list highlights an option and the box
+        # already reports it, but nothing is chosen until the list closes on it; the next click
+        # elsewhere closed it and the choice was lost. Only an open list needs the commit below.
+        try:
+            open_now = box.GetCurrentPropertyValue(30070) == 1
+        except Exception:
+            open_now = False
+        if not open_now or os.environ.get("SLIP_PICK_OPEN_COMMIT", "1") == "0":
+            return True, combo_value(box)
     end = time.perf_counter() + timeout
     item = None
     expanded = False

@@ -776,6 +776,21 @@ def told_not_to_commit(request: str) -> str | None:
     return m.group(1).lower() if m else None
 
 
+def _in_web_form(auto: Any, el: Any) -> bool:
+    """The edit sits in a web page (a Document) that has two or more text fields."""
+    try:
+        walker = auto.ControlViewWalker
+        node, hops = walker.GetParentElement(el), 0
+        while node is not None and hops < 30:
+            if node.CurrentControlType == 50030:
+                edits = node.FindAll(4, auto.CreatePropertyCondition(30003, 50004))
+                return edits.Length >= 2
+            node, hops = walker.GetParentElement(node), hops + 1
+    except Exception:
+        pass
+    return False
+
+
 def _is_commit(spec: Any) -> bool:
     return bool(getattr(spec, "commit_barrier", False)) or destructive_click(spec)
 
@@ -3814,7 +3829,7 @@ class StreamAgent:
         self._arrivals = {}
         self._lost_confirms = 0
         self._dead_key_acts = 0
-        self._empty_bounced = False; self._answer_bounced = False; self._copy_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
+        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
         self._last_sig = None
         self._active = False
         self._last_activity = time.perf_counter()
@@ -4561,6 +4576,17 @@ class StreamAgent:
                     nl = str(nxt.target_label or "")
                     if nxt.op == "click" and nl.lower().startswith("item:"):
                         combo, option, used = lab[4:], nl[5:], 2
+                    elif (nxt.op == "type" and (nxt.text or "").strip()
+                          and os.environ.get("SLIP_PICK_TYPED", "1") != "0"):
+                        # 12-19 web-form: click the dropdown, type 'United Kingdom', click the
+                        # checkbox: typing only highlighted the option and the click closed the
+                        # list without it. Typed text that names one of THIS list's options is a pick.
+                        try:
+                            owner = await asyncio.to_thread(_pick.combo_with_option, self.root, nxt.text.strip())
+                        except Exception:
+                            owner = None
+                        if owner and _pick._norm(owner) == _pick._norm(lab[4:]):
+                            combo, option, used = lab[4:], nxt.text.strip(), 2
                 elif a.op == "click" and lab.lower().startswith("item:") and getattr(self, "_open_cmb", None):
                     combo, option = self._open_cmb, lab[5:]
                 elif a.op == "click" and lab.lower().startswith("item:") and "\u2026" not in lab:
@@ -5014,6 +5040,28 @@ class StreamAgent:
             return {"ok": False, "status": "refused_before_input",
                     "reason": f"The request says not to {said_no_req}. That button would do it. Nothing ran. "
                               "Leave it unsent and call done with what you filled in.", **self._anchor()}, f"said not to {said_no_req}"
+        if (said_no_req in ("submit", "send", "post") and os.environ.get("SLIP_SAID_NO_ENTER", "1") != "0"
+                and any(a.op == "key" and (a.keys or "").lower().strip() in ("enter", "return") for a in actions)):
+            # 12-19 resume-apply: Enter in a filled form field submitted the form the user said
+            # not to submit. Enter in the address bar or a search box is still fine.
+            last_field = None
+            for a in actions:
+                if a.op in ("click", "double") and a.target_label:
+                    last_field = str(a.target_label)
+                if a.op == "key" and (a.keys or "").lower().strip() in ("enter", "return"):
+                    break
+            in_form = False
+            if last_field is not None:
+                in_form = (last_field.lower().startswith("edit:")
+                           and not re.search(r"address|search|url", last_field, re.I))
+            else:
+                in_form = await asyncio.to_thread(self._focus_in_form)
+            if in_form:
+                self.log(f"[commit] refused: Enter in a form field, the request says not to {said_no_req}")
+                return {"ok": False, "status": "refused_before_input",
+                        "reason": f"Enter in a form field would {said_no_req} the form, and the request says not to "
+                                  f"{said_no_req}. Nothing ran. The fields keep what you typed: call done with "
+                                  "what you filled in.", **self._anchor()}, f"said not to {said_no_req}"
         if any(a.commit_barrier or destructive_click(a) for a in actions):
             said_no = told_not_to_commit(" ".join([str(self.goal or "")] + [str(w) for w in (getattr(self, "_task_words", None) or [])]))
             if said_no and os.environ.get("SLIP_SAID_NO", "1") != "0":
@@ -5669,6 +5717,39 @@ class StreamAgent:
         except Exception:
             return visible_text(self.root)[:20]
 
+    def _field_holds(self, evidence: str) -> bool:
+        """'Name = "value"' evidence: a text field or dropdown named Name holds value."""
+        m = re.match(r'\s*([^=]{1,40}?)\s*=\s*["\u201c]?(.+?)["\u201d]?\s*$', evidence or "")
+        if not m or not self.root:
+            return False
+        norm = lambda x: " ".join(re.findall(r"[a-z0-9@.+]+", (x or "").casefold()))
+        want_name, want_val = norm(m.group(1)), norm(m.group(2))
+        if not want_name or not want_val:
+            return False
+        try:
+            import comtypes.client
+            lib = comtypes.client.GetModule("UIAutomationCore.dll")
+            auto = comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+            kinds = auto.CreateOrCondition(auto.CreatePropertyCondition(30003, 50004),
+                                           auto.CreatePropertyCondition(30003, 50003))
+            found = auto.ElementFromHandle(self.root).FindAll(4, kinds)
+            for i in range(min(found.Length, 300)):
+                el = found.GetElement(i)
+                if norm(el.CurrentName) != want_name:
+                    continue
+                value = el.GetCurrentPropertyValue(30045)
+                if not isinstance(value, str) or not value.strip():
+                    try:
+                        import pick as _pick
+                        value = _pick.combo_value(el)
+                    except Exception:
+                        value = ""
+                if norm(value) == want_val:
+                    return True
+        except Exception:
+            pass
+        return False
+
     def _empty_named_fields(self) -> list[str]:
         """Visible Edit/ComboBox fields that are empty and whose name the request uses."""
         try:
@@ -6151,6 +6232,16 @@ class StreamAgent:
         except Exception:
             return None
 
+    def _focus_in_form(self) -> bool:
+        try:
+            import comtypes.client
+            lib = comtypes.client.GetModule("UIAutomationCore.dll")
+            auto = comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+            el = self._focused_el(auto)
+            return el.CurrentControlType == 50004 and _in_web_form(auto, el)
+        except Exception:
+            return False
+
     def _pending_edit(self) -> str | None:
         """Text still sitting in a focused edit box of the target app (not committed)."""
         try:
@@ -6168,6 +6259,12 @@ class StreamAgent:
             # check bounced a finished draft, the model pressed ctrl+s and wrote it twice.
             rc = el.CurrentBoundingRectangle
             if rc.bottom - rc.top > 60:
+                return None
+            if os.environ.get("SLIP_FORM_NOT_PENDING", "1") != "0" and _in_web_form(auto, el):
+                # 12-19 resume-apply: the cursor stayed in the last filled form field, done was
+                # bounced as "an edit is still active", the model pressed Enter and that
+                # submitted a form the user said not to submit. A form field is filled, not
+                # pending; the address bar and lone search boxes still count.
                 return None
             value = el.GetCurrentPattern(10002)
             text = value.QueryInterface(lib.IUIAutomationValuePattern).CurrentValue if value else el.CurrentName
@@ -6377,6 +6474,10 @@ class StreamAgent:
                     seen = evidence_on_screen(ev, str(listing))
                 except Exception:
                     pass
+            if ev and not seen and os.environ.get("SLIP_EVIDENCE_FIELDS", "1") != "0":
+                # 12-19 resume-apply: 'Email = "maya..."' was filled but scrolled out of view;
+                # the part was refused and done bounced 4 times. A field's own value counts.
+                seen = self._field_holds(ev)
             match["state"], match["evidence"] = ("done" if seen else "claimed"), ev[:60]
             if not seen:
                 return {"ok": False, "status": "evidence_not_on_screen", "checklist": self._checklist_line(),
@@ -6549,7 +6650,7 @@ class StreamAgent:
         self._early_waits = 0
         self._lost_confirms = 0
         self._dead_key_acts = 0
-        self._empty_bounced = False; self._answer_bounced = False; self._copy_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
+        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
         await self.send_frame()
         obs, _ = self._observation()
         _, listing = self._controls(obs)
@@ -6847,12 +6948,17 @@ class StreamAgent:
                                     self._last_activity = time.perf_counter()
                                     continue
                                 if (os.environ.get("SLIP_ANSWER_CHECK", "1") != "0" and claim
-                                        and not getattr(self, "_answer_bounced", False) and not self._overridden()):
+                                        and not (getattr(self, "_answer_bounced", False) and getattr(self, "_gap_bounced", False))
+                                        and not self._overridden()):
                                     import answer_check
-                                    why = answer_check.contradiction(claim)
+                                    why = None if getattr(self, "_answer_bounced", False) else answer_check.contradiction(claim)
+                                    if why:
+                                        self._answer_bounced = True
+                                    elif os.environ.get("SLIP_ANSWER_GAP", "1") != "0" and not getattr(self, "_gap_bounced", False):
+                                        why = answer_check.gap_missing(str(self.goal or ""), claim)
+                                        self._gap_bounced = bool(why)
                                     if why:
                                         # 12-17 price-compare: right numbers, wrong shop named cheaper.
-                                        self._answer_bounced = True
                                         await self._respond(call, {"ok": False, "status": "answer_contradicts_itself",
                                             "message": why + " Then call done again with the corrected answer."})
                                         self.log(f"[answer] bounced: {why}")
