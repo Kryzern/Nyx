@@ -3134,6 +3134,17 @@ class StreamAgent:
             if now - getattr(self, "_empty_stt_at", 0.0) > 1.0:
                 self._empty_stt_at = now
                 self.log(f"[stt] Gemini sent an empty input transcription (finished={_get(_it, 'finished', None)})")
+        if heard and heard.strip() and os.environ.get("SLIP_ECHO_TEXT", "1") != "0":
+            # 12-19 live: "[you] Switching to" 1.4 s after it said "Switching to": its own voice came
+            # back through the mic and counted as the user. Words that are all its own recent
+            # speech are dropped.
+            now_e = time.perf_counter()
+            mine = {w for t_, said_ in getattr(self, "_said_recent", []) if now_e - t_ < 6.0
+                    for w in re.findall(r"[a-z0-9']+", said_.casefold())}
+            words = re.findall(r"[a-z0-9']+", heard.casefold())
+            if words and mine and len(words) <= 8 and sum(w in mine for w in words) >= max(1, round(0.8 * len(words))):
+                self.log(f"[echo] ignored its own words heard back: {heard.strip()!r}")
+                heard = ""
         if heard and heard.strip():
             if self.heard and not self.heard[-1].endswith((".", "?", "!")) and time.perf_counter() - getattr(self, "_heard_at", 0) < 2.0:
                 self.heard[-1] += heard
@@ -3289,6 +3300,8 @@ class StreamAgent:
                 self._said_since_act = (getattr(self, "_said_since_act", "") + " " + said.strip()).strip()
             elif not getattr(self, "_mute_speech", False):
                 self.log(f"[nyx] {said.strip()}")
+                self._said_recent = ([x for x in getattr(self, "_said_recent", []) if time.perf_counter() - x[0] < 6.0]
+                                     + [(time.perf_counter(), said.strip())])
                 self._last_said = said.strip()
                 self._last_activity = time.perf_counter()
                 self._reply_text = (getattr(self, "_reply_text", "") + " " + said.strip()).strip()
