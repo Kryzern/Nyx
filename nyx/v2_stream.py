@@ -1724,6 +1724,58 @@ def _looks_like_address(text: str) -> bool:
         "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(:\d+)?(/\S*)?$", t) is not None or t.startswith("localhost"))
 
 
+def _control_boxes(rect: tuple[int, int, int, int], root: int | None = None) -> list[tuple[int, int, int, int]]:
+    """Screen rectangles (padded 10 px) of the window's visible buttons, links, fields, list
+    items and text: what is UI rather than drawing. Raises when UIA cannot tell."""
+    import comtypes.client
+    import win32gui
+    lib = comtypes.client.GetModule("UIAutomationCore.dll")
+    auto = comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+    l, t, r, b = rect
+    h = root or win32gui.WindowFromPoint(((l + r) // 2, (t + b) // 2))
+    busy = (50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50020, 50031)
+    cond = auto.CreateOrCondition(auto.CreatePropertyCondition(30003, busy[0]),
+                                  auto.CreatePropertyCondition(30003, busy[1]))
+    for ct in busy[2:]:
+        cond = auto.CreateOrCondition(cond, auto.CreatePropertyCondition(30003, ct))
+    found = auto.ElementFromHandle(h).FindAll(4, cond)
+    boxes = []
+    for i in range(min(found.Length, 400)):
+        el = found.GetElement(i)
+        try:
+            if el.CurrentIsOffscreen:
+                continue
+            rc = el.CurrentBoundingRectangle
+        except Exception:
+            continue
+        w, hh = rc.right - rc.left, rc.bottom - rc.top
+        if 0 < w < (r - l) * 0.8 and 0 < hh < (b - t) * 0.8:
+            boxes.append((rc.left - 10, rc.top - 10, rc.right + 10, rc.bottom + 10))
+    return boxes
+
+
+def _canvas_ink(rect: tuple[int, int, int, int], root: int | None = None) -> float:
+    """Share of the middle of a whiteboard covered by drawing: pixels that differ from the
+    board's own background, with the page's buttons and text masked out. ~0 on an empty board."""
+    import mss
+    import numpy as np
+    l, t, r, b = rect
+    x0, y0 = l + int((r - l) * 0.12), t + int((b - t) * 0.22)
+    x1, y1 = r - int((r - l) * 0.12), b - int((b - t) * 0.12)
+    with mss.mss() as m:
+        img = np.asarray(m.grab({"left": x0, "top": y0, "width": x1 - x0, "height": y1 - y0}))[:, :, :3]
+    g = img[::3, ::3].astype(np.int16).mean(axis=2)
+    vals, counts = np.unique((g // 8).astype(np.int32), return_counts=True)
+    bg = int(vals[counts.argmax()]) * 8 + 4
+    ink = np.abs(g - bg) > 28
+    try:
+        for bx0, by0, bx1, by1 in _control_boxes(rect, root):
+            ink[max(0, (by0 - y0) // 3):max(0, (by1 - y0) // 3), max(0, (bx0 - x0) // 3):max(0, (bx1 - x0) // 3)] = False
+    except Exception:
+        pass
+    return float(ink.mean())
+
+
 def _free_spot(rect: tuple[int, int, int, int], root: int | None = None) -> tuple[int, int] | None:
     """A point in the window with no button, link, field or text over it (an empty part of a
     canvas), trying the middle first. None when UIA cannot tell. Uses the controls' rectangles:
@@ -2677,6 +2729,17 @@ class StreamAgent:
                     # nothing appeared, three times. Pick a spot with no control under it, and
                     # put the real pointer there too (with it elsewhere the page saw it leave).
                     spot = await asyncio.to_thread(_free_spot, (l, t_, r, b), self.root) or spot
+                if not replaced and os.environ.get("SLIP_PASTE_EMPTY", "1") != "0":
+                    # 12-19 live: on a board that already had a drawing, the new diagram was
+                    # pasted right on top of it. Scroll the board down to empty space first (a
+                    # posted wheel over the canvas; never clears the user's work), up to 4 times.
+                    for _ in range(4):
+                        ink = await asyncio.to_thread(_canvas_ink, (l, t_, r, b), self.root)
+                        if ink < 0.004:
+                            break
+                        self.log(f"[paste] board has drawing here ({ink:.3f}): scrolling to empty space")
+                        await asyncio.to_thread(bg_input.wheel, self.root, spot, -max(6, (b - t_) // 110))
+                        await asyncio.sleep(0.35)
                 await asyncio.to_thread(bg_input.move, self.root, spot)
                 if os.environ.get("SLIP_PASTE_SPOT", "1") != "0" and not getattr(self.desk, "background", False):
                     from v2_runtime import _mouse_events, _send_input
@@ -3203,6 +3266,14 @@ class StreamAgent:
         if said and said.strip():
             if getattr(self, "_hold_claim", False) or self._target_quiet() or getattr(self, "_after_nudge", False):
                 self.log(f"[held] {said.strip()}")          # not played: the end check has not answered
+            elif (os.environ.get("SLIP_TEXT_IS_SPOKEN", "1") != "0"
+                  and getattr(self, "_audio_dropped_at", -1e9) > getattr(self, "_audio_last_at", -1e9)
+                  and time.perf_counter() - getattr(self, "_audio_dropped_at", -1e9) < 2.5):
+                # 12-19: narration muted mid-act still went to the bar's box as "[nyx]", so it
+                # showed sentences never said, the same "Checking your Ember repository" again
+                # and again. Only what was played is shown; the rest is logged as unsaid.
+                self.log(f"[unsaid] {said.strip()}")
+                self._said_since_act = (getattr(self, "_said_since_act", "") + " " + said.strip()).strip()
             elif not getattr(self, "_mute_speech", False):
                 self.log(f"[nyx] {said.strip()}")
                 self._last_said = said.strip()
@@ -3274,10 +3345,12 @@ class StreamAgent:
                         # (first_words: the acknowledgement of a new request plays even when the
                         # model sent its first act before speaking; 12-19 'On it.' came after.)
                         self._tail_since = None
+                        self._audio_dropped_at = now_a
                         continue
                     if getattr(self, "_tail_since", None) is None:
                         self._tail_since = now_a
                     if now_a - self._tail_since > 4.0:
+                        self._audio_dropped_at = now_a
                         continue
                 else:
                     self._tail_since = None
