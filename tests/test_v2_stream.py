@@ -1040,6 +1040,45 @@ class PlayTargetTests(unittest.TestCase):
         self.assertIsNone(V.prefer_artist_play_target("Play Back in Black", cands,
                                                       "play Thunderstruck by AC/DC"))
 
+    def test_row_context_labels_disambiguate_play_buttons(self):
+        from live_perception import ControlCandidate
+        import v2_stream as V
+
+        def C(label, bounds, ct="50000"):
+            return ControlCandidate(label=label, bounds=bounds, control_type=ct, enabled=True)
+
+        cands = [
+            # top result card: Play has no title/artist in its own name
+            C("Thunderstruck", (1191, 432, 1993, 536), "50029"),
+            C("Thunderstruck", (1303, 458, 1462, 488), "50029"),
+            C("Song • AC/DC", (1303, 489, 1411, 510), "50029"),
+            C("AC/DC", (1367, 489, 1411, 510), "50005"),
+            C("Play", (1928, 460, 1977, 508)),
+            # 2CELLOS row (playing)
+            C("Thunderstruck", (1191, 552, 1993, 616), "50029"),
+            C("Thunderstruck", (1263, 563, 1370, 585), "50029"),
+            C("2CELLOS", (1263, 587, 1323, 607), "50005"),
+            C("Pause Thunderstruck", (1203, 560, 1252, 608)),
+            # official AC/DC row
+            C("Thunderstruck", (1191, 680, 1993, 744), "50029"),
+            C("Thunderstruck", (1263, 691, 1370, 713), "50029"),
+            C("AC/DC", (1263, 715, 1327, 735), "50005"),
+            C("Song More options for Thunderstruck Add to Liked Songs", (1730, 696, 1981, 728), "50029"),
+            C("Play Thunderstruck", (1203, 688, 1252, 736)),
+            # a cover with a different title must not match AC/DC
+            C("Thunderstruck (AC/DC Meets Beethoven)", (1191, 744, 1993, 808), "50029"),
+            C("Play Thunderstruck (AC/DC Meets Beethoven)", (1203, 752, 1252, 800)),
+        ]
+        ann = V.annotate_row_context(cands)
+        labels = [c.label for c in ann]
+        self.assertIn("Play — Thunderstruck / AC/DC", labels)
+        self.assertIn("Pause Thunderstruck — 2CELLOS", labels)
+        self.assertIn("Play Thunderstruck — AC/DC", labels)
+        self.assertTrue(all("More options" not in x for x in labels if x.startswith(("Play", "Pause"))))
+        self.assertEqual(
+            V.prefer_artist_play_target("Play Thunderstruck", ann, "Thunderstruck by AC/DC"),
+            "Play — Thunderstruck / AC/DC")
+
 
 class CanvasDetectionTests(unittest.TestCase):
     def test_excalidraw_is_a_canvas_but_spotify_and_docs_are_not(self):

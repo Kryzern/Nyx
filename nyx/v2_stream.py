@@ -75,8 +75,9 @@ STREAM_INSTRUCTION = (
     "You are watching a live video of one Windows app and operating it with the act tool. "
     "Wait for each act result before the next call: the result arrives only after the "
     "screen has updated, so the latest video frame already shows your last action. Never "
-    "repeat an action whose effect is already visible. Use target_label with the exact "
-    "control name from 'Visible controls'. When a list has several similar results (covers, "
+    "repeat an action whose effect is already visible. If the screen already shows the results "
+    "or the item the user asked for, act on them: do not search the same words again. Use "
+    "target_label with the exact control name from 'Visible controls'. When a list has several similar results (covers, "
     "live, remixes, 'made famous by', other artists), pick the row whose title AND artist match "
     "the request; never click a bare 'Play <title>' button when several versions exist. After "
     "starting media, read the 'Now playing' line and call done only if it names the requested "
@@ -297,7 +298,8 @@ VOICE_INSTRUCTION = (
     "official video or track), not a cover, tutorial, lesson, karaoke, reaction or ad, unless "
     "the user asked for one: read the result's title and channel before you call done. If the "
     "results list several versions, click the row that names the requested artist, not a "
-    "generic 'Play <title>' button, and read the 'Now playing' line before calling done. "
+    "generic 'Play <title>' button, and read the 'Now playing' line before calling done. If the "
+    "results are already on screen, use them instead of searching the same words again. "
     "While working, never describe what you are about to do, are doing or just did, never think "
     "out loud, never say 'let me', 'I'll try', 'oops' or 'it looks like', and never read out "
     "prices or findings before the task is done. Speak again only when: the task is finished "
@@ -1008,10 +1010,106 @@ def playback_mismatch(goal: str, screen_text: Any) -> str | None:
     return None
 
 
+_ROW_SKIP = re.compile(
+    r"^(?:more options|add to|enable|disable|hide|open|switch|select|connect|mute|queue|previous|next|"
+    r"now playing|playing on|shuffle|repeat|expand|collapse|minimize|share|save|follow|unfollow|"
+    r"search results|songs|albums|playlists|podcasts|profiles|audiobooks|artists|genres|music videos|"
+    r"popular|see all|show all)\b", re.I)
+_DURATION_RE = re.compile(r"^\d+:\d+(?::\d+)?$")
+
+
+def _row_context_pieces(c: Any, cands: Sequence[Any]) -> list[str]:
+    """Texts beside a play/pause button inside the same row container (title, artist)."""
+    l, t, r, b = c.bounds
+    cx, cy = c.center
+    containers = []
+    for o in cands:
+        if o is c:
+            continue
+        try:
+            ol, ot, orr, ob = o.bounds
+        except Exception:
+            continue
+        w, h = orr - ol, ob - ot
+        if w < (r - l) + 20 and h < (b - t) + 4:
+            continue                                # same-size duplicate (Text + Button)
+        if w < (r - l) or h < (b - t) or w > 900 or h > 130:
+            continue
+        if not (ol <= cx < orr and ot <= cy < ob):
+            continue
+        if str(getattr(o, "control_type", "")) in ("50030", "50033", "50032", "50019", "50025"):
+            continue
+        containers.append((w * h, o))
+    if not containers:
+        return []                                   # no row container: do not guess from nearby columns
+    box = min(containers, key=lambda z: z[0])[1].bounds
+    pieces: list[tuple[int, int, str]] = []
+    for o in cands:
+        if o is c:
+            continue
+        lab = " ".join(str(getattr(o, "label", "") or "").split())
+        if not lab or len(lab) > 90 or _DURATION_RE.match(lab) or _ROW_SKIP.search(lab):
+            continue
+        if re.search(r"\b(?:more options|add to liked|add to playlist)\b", lab, re.I):
+            continue
+        if re.match(r"^(?:play|pause)\b", lab, re.I):
+            continue
+        if str(getattr(o, "control_type", "")) in ("50030", "50033", "50032", "50019", "50025", "50026"):
+            continue
+        try:
+            ox, oy = o.center
+            ol, ot, _, _ = o.bounds
+        except Exception:
+            continue
+        if not (box[0] <= ox < box[2] and box[1] <= oy < box[3]):
+            continue
+        clean = re.sub(r"^(?:Song|Album|Artist|Playlist|Podcast|Episode|Single|Video)\s*[•·]\s*", "",
+                       lab, flags=re.I).strip()
+        if not clean or _DURATION_RE.match(clean) or _ROW_SKIP.search(clean):
+            continue
+        pieces.append((ol, ot, clean))
+    out: list[str] = []
+    for _, _, p in sorted(pieces, key=lambda z: (z[0], z[1])):
+        pl = p.casefold()
+        if any(pl != q.casefold() and pl in q.casefold() for _, _, q in pieces):
+            continue
+        if any(pl == q.casefold() for q in out):
+            continue
+        out.append(p)
+    return out
+
+
+def annotate_row_context(cands: Sequence[Any]) -> tuple[Any, ...]:
+    """Give generic Play/Pause buttons their row's title and artist (live 12-19 Spotify: the top
+    result's button was just 'Play' and rows shared 'Play Thunderstruck', so the model could not
+    tell AC/DC from 2CELLOS or Beethoven). Mutates labels so the model sees and clicks one name."""
+    out: list[Any] = []
+    for c in cands:
+        lab = " ".join(str(getattr(c, "label", "") or "").split())
+        if (not lab or not getattr(c, "enabled", True)
+                or not re.match(r"^(?:play|pause)\b", lab, re.I)
+                or len(set(_sig_tokens(lab))) > 2):
+            out.append(c)
+            continue
+        pieces = _row_context_pieces(c, cands)
+        if len(pieces) < 2:
+            out.append(c)
+            continue
+        base = set(_sig_tokens(lab))
+        missing = [p for p in pieces
+                   if not (set(_sig_tokens(p)) and set(_sig_tokens(p)) <= base)]
+        extra = " / ".join(missing[:2])[:48]
+        if not extra:
+            out.append(c)
+            continue
+        out.append(dataclasses.replace(c, label=f"{lab} — {extra}"))
+    return tuple(out)
+
+
 def prefer_artist_play_target(target_label: str, candidates: Sequence[Any], goal: str) -> str | None:
-    """A click on a generic 'Play <title>' when the user asked for '<title> by <artist>': if the
-    list has one row naming both the title and the artist (e.g. 'Btn:Thunderstruck AC/DC'),
-    aim at that row instead of a cover's Play button (live 12-19: played 2CELLOS)."""
+    """A click on a generic 'Play <title>' when the user asked for '<title> by <artist>': aim at
+    the row naming both the title and the artist (top result or exact track row), not a cover's
+    Play button (live 12-19: played 2CELLOS)."""
     artist = requested_artist(goal)
     if not artist:
         return None
@@ -1019,21 +1117,34 @@ def prefer_artist_play_target(target_label: str, candidates: Sequence[Any], goal
     clean = raw.split(":", 1)[1].strip() if ":" in raw and len(raw.split(":", 1)[0]) <= 14 else raw
     if not re.match(r"play\b", clean, re.I):
         return None
-    a_tok = _sig_tokens(artist)
-    clicked = _sig_tokens(clean)
-    if not a_tok or not clicked or all(w in clicked for w in a_tok):
+    a_tok = set(_sig_tokens(artist))
+    clicked_all = set(_sig_tokens(clean))
+    if not a_tok or not clicked_all or a_tok <= clicked_all:
         return None
-    title_tok = [w for w in clicked if w not in a_tok]
+    main = clean.split(" — ", 1)[0]
+    title_tok = set(_sig_tokens(main)) - a_tok
     if not title_tok:
         return None
-    hits = []
+    exact: list[tuple[tuple[int, int], str]] = []
+    hits: list[str] = []
     for c in candidates or ():
         if not getattr(c, "enabled", True) or not getattr(c, "label", ""):
             continue
-        ct = set(_sig_tokens(str(c.label)))
-        if all(w in ct for w in title_tok) and all(w in ct for w in a_tok):
-            hits.append(c)
-    names = sorted({" ".join(str(getattr(c, "label", "")).split()) for c in hits})
+        lab = " ".join(str(c.label).split())
+        ct = set(_sig_tokens(lab))
+        if not (title_tok <= ct and a_tok <= ct):
+            continue
+        hits.append(lab)
+        if ct <= (title_tok | a_tok):
+            try:
+                pos = (int(c.bounds[1]), int(c.bounds[0]))
+            except Exception:
+                pos = (10**9, 10**9)
+            exact.append((pos, lab))
+    if exact:
+        exact.sort()
+        return exact[0][1]
+    names = sorted(set(hits))
     return names[0] if len(names) == 1 else None
 
 
@@ -4265,6 +4376,8 @@ class StreamAgent:
         cands = tuple(c for c in cands if has_area(c))
         if not cands:
             return cands, ""
+        if os.environ.get("SLIP_ROW_CONTEXT", "1") != "0":
+            cands = annotate_row_context(cands)
         if os.environ.get("SLIP_CONTROL_ORDER", "1") == "0":
             return cands, format_uia_control_list(cands)
         key = lambda c: (str(c.control_type), " ".join(c.label.split()).casefold())
