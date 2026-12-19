@@ -6,7 +6,7 @@ S = int(sys.argv[2]); T = float(sys.argv[3]); out = sys.argv[1]
 pos = lambda x, y: np.power(np.maximum(0.0, x), y)
 gauss = lambda x: np.exp(-x * x)
 R = S * 0.40; half = R / 0.826; c = S / 2
-unit = half * 0.826 / 54.0; DOT = 1.0
+unit = half * 0.826 / 54.0
 yy, xx = np.mgrid[0:S, 0:S].astype(np.float64) + 0.5
 p = np.stack([(xx - c) / half, (yy - c) / half], -1)
 def grain(px):
@@ -42,13 +42,10 @@ for i in range(180):
     rad = 31 + 4 * np.sin(ang * 3 - t * 2) + band * 2
     px_ = rad * np.cos(ang); py_ = rad * np.sin(ang) * (.88 + .11 * np.cos(2 * t + band * .9)) + 4 * np.cos(ang + t + band)
     pz = np.sin(ang * 2 - 6 * t + band * .84)
-    uv = (q - np.array([px_, py_])) / ((3.5 + .65 * pz) * 1.45); l = np.linalg.norm(uv, axis=-1)
-    size_px = (3.5 + .65 * pz) * 1.45 * unit * DOT
-    uv = (q - np.array([px_, py_])) / ((3.5 + .65 * pz) * 1.45 * DOT); l = np.linalg.norm(uv, axis=-1)
-    aa = 1.5 / size_px
-    core = 1 - np.clip((l - (.66 - aa)) / (2 * aa + .12), 0, 1)
-    halo = .3 * np.exp(-((l / .95) ** 2) * 2.0)
-    al = np.clip(core + halo * (1 - core), 0, 1) * (.53 + .46 * pz)
+    # nyx-native optics.wgsl kind 3: quad half-size (3.5 + 0.65 z) form units, alpha 1 - smoothstep(.13, .91, r)
+    uv = (q - np.array([px_, py_])) / (3.5 + .65 * pz); l = np.linalg.norm(uv, axis=-1)
+    e = np.clip((l - .13) / .78, 0, 1)
+    al = np.where(l < 1, (1 - e * e * (3 - 2 * e)) * (.53 + .46 * pz), 0)
     s = np.clip((pz - .1) / .7, 0, 1); s = s * s * (3 - 2 * s)
     pc = tint * (1 - s) + s
     acc = np.concatenate([pc * al[..., None], al[..., None]], -1) + acc * (1 - al[..., None])
