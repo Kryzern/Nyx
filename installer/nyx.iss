@@ -54,6 +54,7 @@ Type: filesandordirs; Name: "{app}"
 [Code]
 var
   KeyPage: TInputQueryWizardPage;
+  PermPage: TInputOptionWizardPage;
 
 // Stop only this install's Nyx (and the Python runs it started): other apps may also be called nyx.exe.
 procedure StopNyx;
@@ -74,6 +75,69 @@ begin
     'Get a key at aistudio.google.com/apikey and paste it below. It''s kept in Windows Credential Manager, never in a file.' + #13#10 + #13#10 +
     'Already set one up? Leave this empty.');
   KeyPage.Add('Gemini API key:', True);
+
+  PermPage := CreateInputOptionPage(KeyPage.ID, 'Sending, deleting and paying',
+    'What should Nyx do before it sends a message, deletes something or pays?',
+    'You can change this later: type /settings in the bar.', True, False);
+  PermPage.Add('Ask: wait 3 seconds first, so I can stop it (recommended)');
+  PermPage.Add('Never: stop and tell me what''s left for me to do');
+  PermPage.Add('Go ahead: do it without waiting');
+  PermPage.SelectedValueIndex := 0;
+end;
+
+function PermValue: String;
+begin
+  case PermPage.SelectedValueIndex of
+    1: Result := 'never';
+    2: Result := 'auto';
+  else
+    Result := 'ask';
+  end;
+end;
+
+// Put the choice into results\settings.json, keeping anything else already there (an upgrade).
+procedure SavePermission;
+var
+  Path, Rest, Rest2: String;
+  S: AnsiString;
+  P, Q1, Q2: Integer;
+begin
+  Path := ExpandConstant('{app}\results\settings.json');
+  ForceDirectories(ExtractFileDir(Path));
+  // A silent upgrade never saw the page: keep what was chosen before.
+  if WizardSilent and LoadStringFromFile(Path, S) and (Pos('"permissions"', S) > 0) then
+    Exit;
+  if FileExists(Path) and LoadStringFromFile(Path, S) then
+  begin
+    P := Pos('"permissions"', S);
+    if P > 0 then
+    begin
+      Rest := Copy(S, P + 13, MaxInt);
+      Q1 := Pos('"', Rest);
+      Rest2 := Copy(Rest, Q1 + 1, MaxInt);
+      Q2 := Pos('"', Rest2);
+      S := Copy(S, 1, P + 12 + Q1) + PermValue + Copy(Rest2, Q2, MaxInt);
+    end
+    else if Pos('":', S) > 0 then
+      S := '{"permissions": "' + PermValue + '",' + Copy(S, Pos('{', S) + 1, MaxInt)
+    else
+      S := '{"permissions": "' + PermValue + '"}';
+  end
+  else
+    S := '{"permissions": "' + PermValue + '"}';
+  SaveStringToFile(Path, S, False);
+end;
+
+// An upgrade starts from the choice already made.
+procedure CurPageChanged(CurPageID: Integer);
+var
+  S: AnsiString;
+begin
+  if (CurPageID = PermPage.ID) and LoadStringFromFile(WizardDirValue + '\results\settings.json', S) then
+  begin
+    if Pos('"permissions": "never"', S) > 0 then PermPage.SelectedValueIndex := 1
+    else if (Pos('"permissions": "auto"', S) > 0) or (Pos('"permissions": "bypass"', S) > 0) then PermPage.SelectedValueIndex := 2;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -92,6 +156,7 @@ begin
     Key := Trim(KeyPage.Values[0]);
     if Key <> '' then
       Exec(ExpandConstant('{sys}\cmdkey.exe'), '/generic:Nyx/Gemini /user:gemini /pass:' + Key, '', SW_HIDE, ewWaitUntilTerminated, Code);
+    SavePermission;
   end;
 end;
 

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kryzern/Nyx/releases/latest"><img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-8b93a7?style=flat-square"></a>
+  <a href="https://github.com/Kryzern/Nyx/releases/latest"><img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-8b93a7?style=flat-square"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/windows-10%20%7C%2011-8b93a7?style=flat-square">
   <img alt="Gemini Live" src="https://img.shields.io/badge/brain-Gemini%20Live-8b93a7?style=flat-square">
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8b93a7?style=flat-square">
@@ -60,8 +60,8 @@ Nyx streams your screen and your voice to Gemini Live, which hears you, sees wha
 
 ## Install
 
-1. Download **`Nyx-0.2.0-x64-setup.exe`** from [Releases](https://github.com/Kryzern/Nyx/releases/latest) and run it. It installs just for you, no admin prompt, and brings its own Python, so there's nothing else to set up.
-2. Paste your [Gemini API key](https://aistudio.google.com/apikey) when it asks. It goes into Windows Credential Manager, never a file.
+1. Download **`Nyx-0.2.1-x64-setup.exe`** from [Releases](https://github.com/Kryzern/Nyx/releases/latest) and run it. It installs just for you, no admin prompt, and brings its own Python, so there's nothing else to set up.
+2. Paste your [Gemini API key](https://aistudio.google.com/apikey) when it asks (it goes into Windows Credential Manager, never a file), and pick what Nyx does before it sends, deletes or pays.
 3. Press <kbd>Ctrl</kbd> + <kbd>Space</kbd>.
 
 **The Gemini key is free, and with Nyx it's effectively unlimited: Nyx keeps itself under 65k tokens a minute, so it stays inside the free tier.** This was pretty insane to me, but yes, it's true!
@@ -121,7 +121,7 @@ Some things to try:
 Nyx works on your real apps, so it's careful about anything you can't undo.
 
 - **Your words win.** Say "don't submit" or "don't send" and that button, and Enter in a form field, are refused for that request.
-- **Sends, deletes and payments.** Runs started with `--confirm block` (the default) refuse them and say what still needs you; `--confirm countdown` shows "going ahead in 3 s" and you can stop it. The bar currently starts runs with `--confirm auto`, which goes ahead without asking, so say "don't send" when you want to check first. The MCP server refuses them unless you change `SLIP_MCP_CONFIRM`.
+- **Sends, deletes and payments.** You choose when you install, and in `/settings` > Permissions: **Ask** (the default) shows "going ahead in 3 s" so you can stop it, **Never** refuses and tells you what's left for you, **Go ahead** doesn't wait. The MCP server refuses them unless you change `SLIP_MCP_CONFIRM`.
 - **It never gets around robot checks.** A captcha or "unusual traffic" page stops the run and says so.
 - **It stays in its window.** Input only reaches the window it's working in. Closing that window, or the last tab of a browser, is refused.
 - **Files stay where they belong.** File Explorer runs can be fenced into one folder (`--sandbox`), and drops onto other folders are refused.
@@ -239,7 +239,6 @@ Nyx is a preview. Things I know about:
 - Windows only.
 - Chess and other long games still drift.
 - In apps with no readable labels (Blender, games), Nyx moves your real pointer into the window before pressing keys, because those apps send shortcuts to whatever is under it.
-- The bar goes ahead with sends and deletes without asking (see [Safety](#safety)).
 
 Issues and ideas are always welcome :)
 

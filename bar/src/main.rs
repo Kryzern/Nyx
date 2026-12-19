@@ -55,6 +55,11 @@ const HOTKEY_VOICE: i32 = 2;
 const VK_SPACE: u32 = 0x20;
 const VK_F8: u32 = 0x77;            // SLIP_HOTKEY_F8=1: F8 / Shift+F8 instead of Ctrl+Space / Ctrl+Shift+Space
 
+/// The Permissions row's label for a stored value ("" is the default, Ask).
+fn perms_label(stored: &str) -> &'static str {
+    match stored.to_ascii_lowercase().as_str() { "never" => "Never", "auto" => "Go ahead", "bypass" => "Bypass", _ => "" }
+}
+
 fn hotkey_f8() -> bool {
     std::env::var("SLIP_HOTKEY_F8").map(|v| v == "1").unwrap_or(false)
 }
@@ -108,7 +113,7 @@ struct App {
     settings: Option<(Vec<String>, Vec<String>, String, String, String)>,
     settings_rows: Vec<(Rect, u8, String)>,   // (row rect, kind, "" = next / "<" = previous)
     brain: String,                            // "" = Gemini Live, "Haiku" = Claude Code driving Nyx
-    perms: String,                            // "" = guards on, "Bypass" = no refusals, no confirms (perms.py)
+    perms: String,                            // "" = Ask (3 s countdown), "Never", "Go ahead", "Bypass" (perms.py)
     devices: Arc<Mutex<(Vec<String>, Vec<String>)>>,
     target: Option<HWND>,
     cap_h: f32,
@@ -354,7 +359,7 @@ impl App {
             .arg("--display")
             .arg(format!("{},{},{},{}", rect.0, rect.1, rect.2, rect.3))
             .arg("--confirm")
-            .arg("auto")        // no 3-second "going ahead" countdown
+            .arg(self.confirm_mode())
             .arg("--max-steps")
             .arg(if voice { "200" } else { "30" })
             .arg("--timeout")
@@ -578,6 +583,22 @@ impl App {
         }
     }
 
+    /// Sends, deletes and payments, from Permissions in /settings (or the installer):
+    /// Ask = "going ahead in 3 s, stop to cancel", Never = refuse and say so, Go ahead / Bypass = no pause.
+    /// SLIP_CONFIRM overrides it (block, countdown, auto).
+    fn confirm_mode(&self) -> &'static str {
+        if let Ok(v) = std::env::var("SLIP_CONFIRM") {
+            match v.as_str() { "block" => return "block", "auto" => return "auto", "countdown" => return "countdown", _ => {} }
+        }
+        let cur: serde_json::Value = std::fs::read_to_string(self.settings_path()).ok()
+            .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::json!({}));
+        match perms_label(cur.get("permissions").and_then(|x| x.as_str()).unwrap_or("")) {
+            "Never" => "block",
+            "Go ahead" | "Bypass" => "auto",
+            _ => "countdown",
+        }
+    }
+
     fn settings_path(&self) -> PathBuf {
         self.root_dir.join("results").join("settings.json")
     }
@@ -610,7 +631,7 @@ impl App {
         let get = |k: &str| cur.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
         self.settings = Some((Vec::new(), Vec::new(), get("mic"), get("speaker"), get("voice")));
         self.brain = get("brain");
-        self.perms = if get("permissions").eq_ignore_ascii_case("bypass") { "Bypass".into() } else { String::new() };
+        self.perms = perms_label(&get("permissions")).to_string();
         self.refresh_devices();
     }
 
@@ -625,7 +646,7 @@ impl App {
             .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
             .map(|v| v.into_iter().skip(1).collect())
             .unwrap_or_else(|| vec!["Haiku".to_string()]);
-        let (list, cur) = match kind { 0 => (mics, st.2.clone()), 1 => (spk, st.3.clone()), 3 => (brains, self.brain.clone()), 4 => (vec!["Bypass".to_string()], self.perms.clone()),
+        let (list, cur) = match kind { 0 => (mics, st.2.clone()), 1 => (spk, st.3.clone()), 3 => (brains, self.brain.clone()), 4 => (vec!["Never".to_string(), "Go ahead".to_string(), "Bypass".to_string()], self.perms.clone()),
                                        _ => (voices, st.4.clone()) };
         let mut all = vec![String::new()];
         all.extend(list);
@@ -647,7 +668,7 @@ impl App {
             v["speaker"] = st.3.clone().into();
             v["voice"] = st.4.clone().into();
             v["brain"] = self.brain.clone().into();
-            v["permissions"] = (if self.perms.is_empty() { "ask" } else { "bypass" }).into();
+            v["permissions"] = (match self.perms.as_str() { "Never" => "never", "Go ahead" => "auto", "Bypass" => "bypass", _ => "ask" }).into();
             let _ = std::fs::write(self.settings_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
         }
     }
