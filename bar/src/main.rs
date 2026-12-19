@@ -1097,8 +1097,21 @@ impl App {
                 cap_layout = Some(lay);
             }
         } else {
-            self.cap_h = 0.0;
-            self.cap_rect = Rect::default();
+            // Minimizing back to the "Ask Nyx." prompt: ease the panel closed instead of snapping.
+            if self.cap_h > 0.5 {
+                let k = (1.0 - (-dt * 14.0).exp()).clamp(0.05, 1.0);
+                self.cap_h += (0.0 - self.cap_h) * k;
+                if self.cap_h < 0.5 {
+                    self.cap_h = 0.0;
+                }
+            } else {
+                self.cap_h = 0.0;
+            }
+            if self.cap_h > 0.0 {
+                self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, self.cap_h);
+            } else {
+                self.cap_rect = Rect::default();
+            }
         }
         let settings_rows = self.settings_rows.clone();
         let settings_cur = self.settings.as_ref().map(|s| (s.2.clone(), s.3.clone(), s.4.clone()));
@@ -1129,7 +1142,7 @@ impl App {
             orb: [w_dip * 0.5 * scale, ORB_CY * scale, ORB_R * scale, orb_mode],
             // One glass panel: when there is a reply or settings, the bar grows down to hold it.
             pill: [pill_x * scale, PILL_Y * scale, PILL_W * scale,
-                   (if self.cap_rect.h > 0.0 { cap_bottom - PILL_Y } else { pill_h }) * scale],
+                   (pill_h + if self.cap_h > 0.0 { 10.0 * (self.cap_h / 12.0).min(1.0) + self.cap_h } else { 0.0 }) * scale],
             cap: [0.0, 0.0, 0.0, 0.0],
             accent_a: acc_a,
             accent_b: { let _ = acc_b; form_tint },
