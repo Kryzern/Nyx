@@ -1,0 +1,79 @@
+{
+  "drivers": {
+    "Haiku": {
+      "prefix": "haiku",
+      "cmd": [
+        "claude",
+        "-p",
+        "{prompt}",
+        "--model",
+        "haiku",
+        "--effort",
+        "medium",
+        "--mcp-config",
+        "{mcp_config}",
+        "--strict-mcp-config",
+        "--tools",
+        "",
+        "--allowedTools",
+        "{claude_tools}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ]
+    },
+    "Hydrogen": {
+      "prefix": "hydrogen",
+      "cmd": [
+        "agy",
+        "-p",
+        "{prompt}",
+        "--model",
+        "gemini-4-hydrogen-medium",
+        "--output-format",
+        "json",
+        "--settings",
+        "{agy_settings}",
+        "--print-timeout",
+        "600s"
+      ]
+    },
+    "DeepSeek": {
+      "prefix": "deepseek",
+      "cmd": [
+        "{python}",
+        "{root}/api_brain.py",
+        "--goal",
+        "{goal}",
+        "--window",
+        "{window}",
+        "--sandbox",
+        "{sandbox}",
+        "--context",
+        "{context}",
+        "--confirm",
+        "{confirm}",
+        "--model",
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast",
+        "--reasoning-effort",
+        "medium"
+      ]
+    }
+  },
+  "planners": {
+    "Haiku": {
+      "claude_model": "haiku"
+    },
+    "Hydrogen": {
+      "cmd": [
+        "agy",
+        "-p",
+        "{prompt}",
+        "--model",
+        "gemini-4-hydrogen-medium",
+        "--output-format",
+        "json"
+      ]
+    }
+  }
+}

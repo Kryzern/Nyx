@@ -1,0 +1,1572 @@
+#![windows_subsystem = "windows"]
+
+mod gfx;
+
+use gfx::{Color, Gfx, HudParams, Rect};
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateEllipticRgn, CreateRectRgn, DeleteObject, SetWindowRgn,
+    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTOPRIMARY, RGN_OR,
+};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::UI::HiDpi::{
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, SetFocus, HOT_KEY_MODIFIERS, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+const WIN_W: i32 = 680;
+const WIN_H: i32 = 560;
+const PILL_W: f32 = 540.0;
+const PILL_MIN_H: f32 = 46.0;
+const ORB_R: f32 = 34.0;
+const ORB_CY: f32 = 48.0;
+const PILL_Y: f32 = 96.0;
+// Status captions that describe an action; anything else is a message for the reply panel.
+const ACTION_VERBS: &[&str] = &["Clicking", "Double-clicking", "Right-clicking", "Typing", "Pressing",
+    "Scrolling", "Dragging", "Opening", "Looking", "Waiting", "Pointing", "Turning", "Holding", "Working",
+    "Thinking", "Checking", "Finding", "Going", "Watching", "Reading", "Switching"];
+
+fn action_word(cap: &str) -> Option<&'static str> {
+    let first = cap.split_whitespace().next().unwrap_or("");
+    ACTION_VERBS.iter().copied().find(|v| *v == first)
+}
+
+const WM_APP_UPDATE: u32 = WM_APP + 1;
+const WM_APP_DUCK: u32 = WM_APP + 7;   // the agent needs to click under the bar
+const HOTKEY_TOGGLE: i32 = 1;
+const HOTKEY_VOICE: i32 = 2;
+const VK_SPACE: u32 = 0x20;
+const VK_F8: u32 = 0x77;            // temporary toggle key (12-17): F8 / Shift+F8 instead of Ctrl+Space
+const VOICES: [&str; 30] = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede",
+    "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome",
+    "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima",
+    "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
+const CF_UNICODETEXT: u32 = 13;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const WDA_EXCLUDEFROMCAPTURE: WINDOW_DISPLAY_AFFINITY = WINDOW_DISPLAY_AFFINITY(0x11);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HudState {
+    Idle,
+    Working,
+    Done,
+    Stopped,
+}
+
+struct Shared {
+    state: HudState,
+    voice_on: bool,
+    caption: String,
+    caption_at: Instant,
+    activity: String,          // what it is doing right now: the small pill under the orb
+    transcript: String,        // what it is saying: shown in the main reply panel
+    transcript_at: Instant,
+    card: bool,                // caption is the final answer: show it as the answer card
+    proc: Option<Child>,
+    warm: Option<(isize, Child)>,
+}
+
+struct App {
+    hwnd: HWND,
+    gfx: Gfx,
+    dpi: f32,
+    pos: (i32, i32),
+    t0: Instant,
+    last_frame: Instant,
+    last_back: Instant,
+    form: (u8, u8, Instant),
+    visible: bool,
+    editing: bool,
+    input: String,
+    caret_x: f32,
+    hidden_from_capture: bool,
+    click_through: bool,
+    rgn_key: Vec<i32>,                // last window shape (orb + bar + panel), see shape_window
+    duck_until: Option<Instant>,
+    // /settings: device lists, current picks, and clickable rows (rect, 0=mic 1=speaker, name).
+    settings: Option<(Vec<String>, Vec<String>, String, String, String)>,
+    settings_rows: Vec<(Rect, u8, String)>,   // (row rect, kind, "" = next / "<" = previous)
+    brain: String,                            // "" = Gemini Live, "Haiku" = Claude Code driving Slipstream
+    perms: String,                            // "" = guards on, "Bypass" = no refusals, no confirms (perms.py)
+    devices: Arc<Mutex<(Vec<String>, Vec<String>)>>,
+    target: Option<HWND>,
+    cap_h: f32,
+    pill_rect: Rect,
+    input_rect: Rect,
+    mic_rect: Rect,
+    stop_rect: Rect,
+    spk_rect: Rect,
+    silent: bool,
+    cap_rect: Rect,
+    orb_rect: Rect,
+    copy_rect: Rect,                  // answer card: Copy pill
+    copied_at: Option<Instant>,
+    root_dir: PathBuf,
+    shared: Arc<Mutex<Shared>>,
+}
+
+/// Answer card text: "Headline — detail" (the model is asked for that shape).
+fn split_answer(a: &str) -> (String, String) {
+    let a = a.trim();
+    for sep in [" \u{2014} ", "\n", " \u{2013} ", " - "] {
+        if let Some(i) = a.find(sep) {
+            let (h, d) = (a[..i].trim(), a[i + sep.len()..].trim());
+            if !h.is_empty() && h.chars().count() <= 90 {
+                return (h.to_string(), d.to_string());
+            }
+        }
+    }
+    (a.to_string(), String::new())
+}
+
+/// The key figure in a headline (a price), shown in its own tinted pill.
+fn key_fact(h: &str) -> Option<String> {
+    let cs: Vec<char> = h.chars().collect();
+    let cur = |c: char| matches!(c, '\u{20AC}' | '$' | '\u{00A3}' | '\u{00A5}');
+    let num = |c: char| c.is_ascii_digit() || c == ',' || c == '.';
+    let i = cs.iter().position(|&c| cur(c))?;
+    let (mut a, mut b) = (i, i + 1);
+    if b < cs.len() && cs[b] == ' ' && b + 1 < cs.len() && cs[b + 1].is_ascii_digit() { b += 1; }
+    while b < cs.len() && num(cs[b]) { b += 1; }
+    if a > 0 && cs[a - 1] == ' ' && a >= 2 && cs[a - 2].is_ascii_digit() { a -= 1; }
+    while a > 0 && num(cs[a - 1]) { a -= 1; }
+    let s: String = cs[a..b].iter().collect::<String>().trim().trim_end_matches(['.', ',']).to_string();
+    if s.chars().any(|c| c.is_ascii_digit()) { Some(s) } else { None }
+}
+
+fn set_clipboard(text: &str) {
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        if OpenClipboard(None).is_err() { return; }
+        let _ = EmptyClipboard();
+        if let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) {
+            let p = GlobalLock(h) as *mut u16;
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
+                let _ = GlobalUnlock(h);
+                let _ = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(h.0)));
+            }
+        }
+        let _ = CloseClipboard();
+    }
+}
+
+fn slipstream_root() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors() {
+            if anc.join("v2_stream.py").exists() {
+                return anc.to_path_buf();
+            }
+        }
+    }
+    PathBuf::from(r"F:\Slipstream")
+}
+
+fn is_skip_class(cls: &str) -> bool {
+    matches!(
+        cls,
+        "CASCADIA_HOSTING_WINDOW_CLASS"
+            | "ConsoleWindowClass"
+            | "PseudoConsoleWindow"
+            | "SlipstreamRustHud"
+            | "SlipstreamWorkingOverlay"
+            | "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Windows.UI.Core.CoreWindow"
+    )
+}
+
+fn window_text(h: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(h, &mut buf) };
+    if n <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..n as usize])
+}
+
+fn window_class(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(h, &mut buf) };
+    if n <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..n as usize])
+}
+
+fn pick_target(start: HWND, own: HWND) -> Option<HWND> {
+    let mut h = start;
+    for _ in 0..200 {
+        if h.0.is_null() {
+            return None;
+        }
+        unsafe {
+            if h != own && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() {
+                let mut cloaked: i32 = 0;
+                let _ = DwmGetWindowAttribute(
+                    h,
+                    DWMWA_CLOAKED,
+                    &mut cloaked as *mut _ as *mut _,
+                    std::mem::size_of::<i32>() as u32,
+                );
+                let owner = GetWindow(h, GW_OWNER).unwrap_or(HWND(std::ptr::null_mut()));
+                if cloaked == 0 && owner.0.is_null() {
+                    let cls = window_class(h);
+                    let title = window_text(h);
+                    if !title.is_empty() && !is_skip_class(&cls) {
+                        return Some(h);
+                    }
+                }
+            }
+            h = GetWindow(h, GW_HWNDNEXT).unwrap_or(HWND(std::ptr::null_mut()));
+        }
+    }
+    None
+}
+
+fn monitor_rect_of(h: Option<HWND>) -> (i32, i32, i32, i32) {
+    unsafe {
+        let mon = match h {
+            Some(w) if !w.0.is_null() => MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST),
+            _ => MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY),
+        };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(mon, &mut mi).as_bool() {
+            let r = mi.rcMonitor;
+            return (r.left, r.top, r.right, r.bottom);
+        }
+    }
+    (0, 0, 1920, 1080)
+}
+
+fn read_clipboard_text() -> Option<String> {
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return None;
+        }
+        let mut out = None;
+        if let Ok(h) = GetClipboardData(CF_UNICODETEXT) {
+            let ptr = GlobalLock(HGLOBAL(h.0)) as *const u16;
+            if !ptr.is_null() {
+                let mut len = 0usize;
+                while *ptr.add(len) != 0 && len < 4096 {
+                    len += 1;
+                }
+                let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+                out = Some(s.replace(['\r', '\n'], " "));
+                let _ = GlobalUnlock(HGLOBAL(h.0));
+            }
+        }
+        let _ = CloseClipboard();
+        out
+    }
+}
+
+impl App {
+    fn allow_focus(&self, on: bool) {
+        unsafe {
+            let ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE);
+            let next = if on {
+                ex & !(WS_EX_NOACTIVATE.0 as i32)
+            } else {
+                ex | (WS_EX_NOACTIVATE.0 as i32)
+            };
+            SetWindowLongW(self.hwnd, GWL_EXSTYLE, next);
+        }
+    }
+
+    fn give_back_focus(&self) {
+        self.allow_focus(false);
+        if let Some(t) = self.target {
+            unsafe {
+                if IsWindow(Some(t)).as_bool() {
+                    let _ = SetForegroundWindow(t);
+                }
+            }
+        }
+    }
+
+    fn drop_warm(&self) {
+        let mut sh = self.shared.lock().unwrap();
+        if let Some((_, mut ch)) = sh.warm.take() {
+            if let Some(mut stdin) = ch.stdin.take() {
+                let _ = stdin.write_all(b"\n");
+                let _ = stdin.flush();
+            }
+            kill_tree(ch.id());
+        }
+    }
+
+    fn python_exe(&self) -> PathBuf {
+        let p = self.root_dir.join(".venv").join("Scripts").join("python.exe");
+        if p.exists() {
+            p
+        } else {
+            PathBuf::from("python.exe")
+        }
+    }
+
+    fn build_cmd(&self, target: Option<HWND>, voice: bool) -> Command {
+        let rect = monitor_rect_of(target);
+        let hwnd_arg = match target {
+            Some(h) if !h.0.is_null() => (h.0 as isize).to_string(),
+            _ => "desktop".to_string(),
+        };
+        let mut cmd = Command::new(self.python_exe());
+        cmd.current_dir(&self.root_dir)
+            .arg(self.root_dir.join("v2_stream.py"))
+            .arg("--execute")
+            .arg("--status-stdout")
+            .arg("--hwnd")
+            .arg(hwnd_arg)
+            .arg("--display")
+            .arg(format!("{},{},{},{}", rect.0, rect.1, rect.2, rect.3))
+            .arg("--confirm")
+            .arg("auto")        // no 3-second "going ahead" countdown
+            .arg("--max-steps")
+            .arg(if voice { "200" } else { "30" })
+            .arg("--timeout")
+            .arg(if voice { "900" } else { "240" })
+            .env("PYTHONIOENCODING", "utf-8")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW);
+        if voice {
+            cmd.arg("--voice").arg("--speak");
+        }
+        cmd
+    }
+
+    fn prewarm(&self, target: Option<HWND>) {
+        self.drop_warm();
+        let mut cmd = self.build_cmd(target, false);
+        cmd.arg("--goal-stdin");
+        if let Ok(ch) = cmd.spawn() {
+            let tid = target.map(|h| h.0 as isize).unwrap_or(0);
+            self.shared.lock().unwrap().warm = Some((tid, ch));
+        }
+    }
+
+    /// Cut the window down to what is drawn (orb, bar, open panel). The window is a 680x560
+    /// box; outside these shapes it now does not exist for the mouse at all, so windows of other
+    /// apps under it can be dragged and closed (12-18: WS_EX_TRANSPARENT alone let the first drag
+    /// of Chrome's title bar through, then swallowed the next ones).
+    fn shape_window(&mut self) {
+        let s = self.dpi / 96.0;
+        let mut parts: Vec<[i32; 6]> = Vec::new();
+        // Plain rectangles around the glass (rounded regions are jagged and cut the glass's
+        // anti-aliased corners, 12-18); only the orb is round.
+        for (r, pad, ellipse) in [(self.orb_rect, 10.0f32, true), (self.pill_rect, 6.0, false),
+                                  (self.cap_rect, 6.0, false)] {
+            if r.w > 1.0 && r.h > 1.0 {
+                let rad = ((r.h + pad * 2.0).min(56.0) * s).round() as i32;
+                parts.push([((r.x - pad) * s).floor() as i32, ((r.y - pad) * s).floor() as i32,
+                            ((r.x + r.w + pad) * s).ceil() as i32, ((r.y + r.h + pad) * s).ceil() as i32,
+                            rad, ellipse as i32]);
+            }
+        }
+        let key: Vec<i32> = parts.iter().flatten().copied().collect();
+        if key == self.rgn_key {
+            return;
+        }
+        self.rgn_key = key;
+        unsafe {
+            let rgn = CreateRectRgn(0, 0, 0, 0);
+            for p in &parts {
+                let part = if p[5] == 1 {
+                    CreateEllipticRgn(p[0], p[1], p[2], p[3])
+                } else {
+                    CreateRectRgn(p[0], p[1], p[2], p[3])
+                };
+                let _ = CombineRgn(Some(rgn), Some(rgn), Some(part), RGN_OR);
+                let _ = DeleteObject(part.into());
+            }
+            // The system owns the region from here on.
+            let _ = SetWindowRgn(self.hwnd, Some(rgn), true);
+        }
+    }
+
+    fn stop_running(&self) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.voice_on = false;
+        if let Some(ref mut ch) = sh.proc {
+            if let Some(ref mut stdin) = ch.stdin {
+                let _ = stdin.write_all(b"stop\n");
+                let _ = stdin.flush();
+            }
+            // Mic off must mean mic off: end the whole process tree now (the venv python is a
+            // launcher whose child kept running, and listening, after a polite "stop").
+            kill_tree(ch.id());
+        }
+        // Back to the prompt straight away so the user can type the next thing.
+        sh.state = HudState::Idle;
+        sh.caption = String::new();
+        sh.caption_at = Instant::now();
+        sh.activity = String::new();
+    }
+
+    fn show_bar(&mut self) {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if !fg.0.is_null() && fg != self.hwnd {
+                self.target = pick_target(fg, self.hwnd);
+            }
+            // Follow active monitor
+            let mr = monitor_rect_of(self.target);
+            let scale = self.dpi / 96.0;
+            let px_w = (WIN_W as f32 * scale).round() as i32;
+            let px_h = (WIN_H as f32 * scale).round() as i32;
+            let nx = mr.0 + (mr.2 - mr.0 - px_w) / 2;
+            let ny = mr.1 + 8;
+            if (nx, ny) != self.pos {
+                self.pos = (nx, ny);
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_TOPMOST),
+                    nx,
+                    ny,
+                    px_w,
+                    px_h,
+                    SWP_NOACTIVATE | SWP_NOSIZE,
+                );
+            }
+            self.grab_backdrop();
+            self.last_back = Instant::now();
+            self.visible = true;
+            let _ = ShowWindow(self.hwnd, SW_SHOW);
+            let (st, voice) = {
+                let sh = self.shared.lock().unwrap();
+                (sh.state, sh.voice_on)
+            };
+            if !voice && st != HudState::Working {
+                self.editing = true;
+                {
+                    // Opening the bar starts fresh: no old answer, open settings or stale
+                    // caption from last time (a running task keeps its live status).
+                    let mut sh = self.shared.lock().unwrap();
+                    sh.state = HudState::Idle;
+                    sh.caption = String::new();
+                    sh.activity = String::new();
+                    sh.transcript = String::new();
+                    sh.card = false;
+                }
+                self.settings = None;
+                self.input.clear();
+                self.cap_h = 0.0;
+                self.copied_at = None;
+                self.prewarm(self.target);
+                self.allow_focus(true);
+                let _ = SetForegroundWindow(self.hwnd);
+                let _ = SetFocus(Some(self.hwnd));
+            }
+        }
+    }
+
+    fn dismiss(&mut self) {
+        self.editing = false;
+        self.drop_warm();
+        self.visible = false;
+        self.allow_focus(false);
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+        self.give_back_focus();
+    }
+
+    fn toggle_bar(&mut self) {
+        let vis = unsafe { IsWindowVisible(self.hwnd).as_bool() };
+        if !self.visible || !vis {
+            self.show_bar();
+            return;
+        }
+        let running = self.shared.lock().unwrap().proc.is_some();
+        if running {
+            self.stop_running();
+        }
+        self.dismiss();
+    }
+
+    /// Speaker button: silent mode shows replies as text only. Saved for next time, and a
+    /// running voice session is told at once.
+    fn toggle_silent(&mut self) {
+        self.silent = !self.silent;
+        let path = self.settings_path();
+        let mut cur: serde_json::Value = std::fs::read_to_string(&path).ok()
+            .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::json!({}));
+        cur["silent"] = serde_json::Value::Bool(self.silent);
+        let _ = std::fs::write(&path, serde_json::to_string_pretty(&cur).unwrap_or_default());
+        let mut sh = self.shared.lock().unwrap();
+        if let Some(ref mut ch) = sh.proc {
+            if let Some(ref mut stdin) = ch.stdin {
+                let _ = stdin.write_all(if self.silent { b"mute\n" } else { b"unmute\n" });
+                let _ = stdin.flush();
+            }
+        }
+    }
+
+    fn toggle_voice(&mut self) {
+        let active = {
+            let sh = self.shared.lock().unwrap();
+            sh.voice_on || sh.proc.is_some()
+        };
+        if active {
+            self.stop_running();
+            return;
+        }
+        self.drop_warm();
+        self.editing = false;
+        self.allow_focus(false);
+        unsafe {
+            let fg = GetForegroundWindow();
+            if !fg.0.is_null() && fg != self.hwnd {
+                self.target = pick_target(fg, self.hwnd);
+            }
+            self.visible = true;
+            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+        }
+        {
+            let mut sh = self.shared.lock().unwrap();
+            sh.voice_on = true;
+            sh.state = HudState::Working;
+            sh.caption = String::new();
+            sh.caption_at = Instant::now();
+            sh.activity = String::new();
+            sh.transcript = String::new();
+        }
+        self.spawn_run(String::new(), self.target, true);
+    }
+
+    /// The glass refracts the desktop behind it, never itself: hide from capture for the grab.
+    fn grab_backdrop(&mut self) {
+        unsafe { let _ = SetWindowDisplayAffinity(self.hwnd, WDA_EXCLUDEFROMCAPTURE); }
+        self.gfx.capture_backdrop(self.pos.0, self.pos.1, self.gfx.size.0, self.gfx.size.1);
+        if !self.hidden_from_capture {
+            unsafe { let _ = SetWindowDisplayAffinity(self.hwnd, WDA_NONE); }
+        }
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.root_dir.join("results").join("settings.json")
+    }
+
+    fn refresh_devices(&self) {
+        let devices = self.devices.clone();
+        let py = self.python_exe();
+        let root = self.root_dir.clone();
+        std::thread::spawn(move || {
+            let mut cmd = Command::new(py);
+            cmd.current_dir(&root).args(["voice.py", "--list-devices"]);
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+            if let Ok(out) = cmd.output() {
+                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                    let names = |k: &str| -> Vec<String> {
+                        v.get(k).and_then(|x| x.as_array())
+                            .map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                            .unwrap_or_default()
+                    };
+                    *devices.lock().unwrap() = (names("mic"), names("speaker"));
+                }
+            }
+        });
+    }
+
+    fn open_settings(&mut self) {
+        let cur: serde_json::Value = std::fs::read_to_string(self.settings_path()).ok()
+            .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::json!({}));
+        let get = |k: &str| cur.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        self.settings = Some((Vec::new(), Vec::new(), get("mic"), get("speaker"), get("voice")));
+        self.brain = get("brain");
+        self.perms = if get("permissions").eq_ignore_ascii_case("bypass") { "Bypass".into() } else { String::new() };
+        self.refresh_devices();
+    }
+
+    /// Step a setting to the next (or previous) choice; "" in the list is the default.
+    fn cycle_setting(&mut self, kind: u8, back: bool) {
+        let (mics, spk) = self.devices.lock().unwrap().clone();
+        let voices: Vec<String> = VOICES.iter().map(|s| s.to_string()).collect();
+        let Some(st) = self.settings.as_ref() else { return };
+        // Choices come from brains.json via results/brain_options.json (written by the agent at
+        // start); the first entry is Gemini Live, which is the default ("").
+        let brains: Vec<String> = std::fs::read_to_string(self.root_dir.join("results").join("brain_options.json")).ok()
+            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+            .map(|v| v.into_iter().skip(1).collect())
+            .unwrap_or_else(|| vec!["Haiku".to_string()]);
+        let (list, cur) = match kind { 0 => (mics, st.2.clone()), 1 => (spk, st.3.clone()), 3 => (brains, self.brain.clone()), 4 => (vec!["Bypass".to_string()], self.perms.clone()),
+                                       _ => (voices, st.4.clone()) };
+        let mut all = vec![String::new()];
+        all.extend(list);
+        let i = all.iter().position(|x| *x == cur).unwrap_or(0);
+        let n = all.len();
+        let j = if back { (i + n - 1) % n } else { (i + 1) % n };
+        self.pick_setting(kind, all[j].clone());
+    }
+
+    fn pick_setting(&mut self, kind: u8, name: String) {
+        let path = self.settings_path();
+        if let Some(st) = self.settings.as_mut() {
+            match kind { 0 => st.2 = name, 1 => st.3 = name, 3 => self.brain = name, 4 => self.perms = name, _ => st.4 = name }
+            // Merge into the file so keys the agent or other tools keep there survive.
+            let mut v: serde_json::Value = std::fs::read_to_string(&path).ok()
+                .and_then(|t| serde_json::from_str(&t).ok()).filter(|v: &serde_json::Value| v.is_object())
+                .unwrap_or(serde_json::json!({}));
+            v["mic"] = st.2.clone().into();
+            v["speaker"] = st.3.clone().into();
+            v["voice"] = st.4.clone().into();
+            v["brain"] = self.brain.clone().into();
+            v["permissions"] = (if self.perms.is_empty() { "ask" } else { "bypass" }).into();
+            let _ = std::fs::write(self.settings_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
+        }
+    }
+
+    fn submit(&mut self) {
+        let goal = self.input.trim().to_string();
+        if goal.eq_ignore_ascii_case("/settings") {
+            self.input.clear();
+            if self.settings.is_some() { self.settings = None; } else { self.open_settings(); }
+            return;
+        }
+        self.settings = None;
+        self.editing = false;
+        if goal.is_empty() {
+            self.drop_warm();
+            self.give_back_focus();
+            return;
+        }
+        self.input.clear();
+        self.give_back_focus();
+        let where_str = match self.target {
+            Some(h) if unsafe { IsWindow(Some(h)).as_bool() } => {
+                let t = window_text(h);
+                if t.len() > 48 { format!("{}…", &t[..48]) } else { t }
+            }
+            _ => "the desktop".to_string(),
+        };
+        {
+            let mut sh = self.shared.lock().unwrap();
+            sh.state = HudState::Working;
+            let _ = where_str;
+            sh.caption = String::new();
+            sh.caption_at = Instant::now();
+            sh.activity = "Working".to_string();
+            sh.transcript = String::new();
+        }
+        self.spawn_run(goal, self.target, false);
+    }
+
+    fn spawn_run(&self, goal: String, target: Option<HWND>, voice: bool) {
+        let shared = Arc::clone(&self.shared);
+        let root_dir = self.root_dir.clone();
+        let hwnd_raw = self.hwnd.0 as isize;
+        let tid = target.map(|h| h.0 as isize).unwrap_or(0);
+        let mut cmd = self.build_cmd(target, voice);
+        if !voice {
+            cmd.arg(&goal);
+        } else {
+            cmd.arg("");
+        }
+
+        std::thread::spawn(move || {
+            let post = || unsafe {
+                let _ = PostMessageW(Some(HWND(hwnd_raw as *mut _)), WM_APP_UPDATE, WPARAM(0), LPARAM(0));
+            };
+            let child_opt = {
+                let mut sh = shared.lock().unwrap();
+                let mut reused = None;
+                if !voice {
+                    if let Some((wtid, mut wch)) = sh.warm.take() {
+                        let mut ok_warm = false;
+                        if wtid == tid && wch.try_wait().ok().flatten().is_none() {
+                            if let Some(ref mut stdin) = wch.stdin {
+                                let clean = goal.replace('\n', " ") + "\n";
+                                ok_warm = stdin.write_all(clean.as_bytes()).is_ok() && stdin.flush().is_ok();
+                            }
+                        }
+                        if ok_warm {
+                            reused = Some(wch);
+                        } else {
+                            let _ = wch.kill();
+                        }
+                    }
+                }
+                match reused.or_else(|| cmd.spawn().ok()) {
+                    Some(mut ch) => {
+                        let stdout = ch.stdout.take();
+                        sh.proc = Some(ch);
+                        stdout
+                    }
+                    None => None,
+                }
+            };
+
+            let mut status = String::from("stopped");
+            let mut new_reply = true;
+            let mut answer = String::new();
+            let log_path = root_dir.join("results").join("launcher.log");
+            let mut log_file = std::fs::OpenOptions::new().create(true).append(true).open(log_path).ok();
+            if let Some(ref mut f) = log_file {
+                let _ = writeln!(f, "\n=== [rust-hud] {:?}", goal);
+            }
+
+            if let Some(stdout) = child_opt {
+                let reader = BufReader::new(stdout);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(ref mut f) = log_file {
+                        let _ = writeln!(f, "{line}");
+                    }
+                    if let Some(rest) = line.strip_prefix("@@status ") {
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(rest) {
+                            if let Some(cap) = v.get("caption").and_then(|x| x.as_str()) {
+                                let st = v.get("state").and_then(|x| x.as_str()).unwrap_or("");
+                                if !cap.is_empty() && !cap.starts_with('“') {
+                                    // Actions go to the small pill under the orb; anything else
+                                    // (a question, "the site wants a human check") to the panel.
+                                    let mut sh = shared.lock().unwrap();
+                                    if st == "working" && action_word(cap).is_some() {
+                                        sh.activity = cap.to_string();
+                                        // Working again ("Thinking", "Pressing down"): the last
+                                        // answer is stale; it showed under "Thinking" (12-19).
+                                        sh.caption = String::new();
+                                        sh.card = false;
+                                    } else if st == "working" || st == "done" {
+                                        sh.caption = cap.to_string();
+                                        sh.caption_at = Instant::now();
+                                        sh.card = false;
+                                        if st == "done" { sh.activity = String::new(); }
+                                    }
+                                    drop(sh);
+                                    post();
+                                }
+                            }
+                        }
+                    } else if line.starts_with("[hearing]") {
+                        // The mic heard you start talking: the last answer goes at once, not
+                        // when the transcript lands ~2 s later (12-19).
+                        let mut sh = shared.lock().unwrap();
+                        sh.caption = String::new();
+                        sh.card = false;
+                        sh.transcript = String::new();
+                        drop(sh);
+                        post();
+                    } else if line.starts_with("[you] ") {
+                        new_reply = true;              // only its latest reply is shown
+                        // A new request: the last task's answer ("Closed the Play Tutorial
+                        // popup.") no longer applies; it stayed up through the next task (12-19).
+                        let mut sh = shared.lock().unwrap();
+                        sh.caption = String::new();
+                        sh.card = false;
+                        sh.activity = String::new();
+                        drop(sh);
+                        post();
+                    } else if line.starts_with("[slipstream] ") {
+                        let said = line[13..].trim();
+                        let mut sh = shared.lock().unwrap();
+                        if new_reply || sh.transcript.is_empty() {
+                            sh.transcript = said.to_string();
+                            sh.transcript_at = Instant::now();
+                            new_reply = false;
+                        } else {
+                            let before = sh.transcript.chars().count() as f32;
+                            sh.transcript.push(' ');
+                            sh.transcript.push_str(said);
+                            sh.transcript_at = Instant::now() - Duration::from_secs_f32(before / 165.0);
+                        }
+                        drop(sh);
+                        post();
+                    } else if line.starts_with('{') && line.contains("\"status\"") {
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
+                            if let Some(s) = v.get("status").and_then(|x| x.as_str()) {
+                                status = s.to_string();
+                            }
+                            if let Some(a) = v.get("answer").and_then(|x| x.as_str()) {
+                                answer = a.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+
+            {
+                let mut sh = shared.lock().unwrap();
+                if let Some(mut ch) = sh.proc.take() {
+                    let _ = ch.wait();
+                }
+                sh.voice_on = false;
+                if sh.state != HudState::Stopped {
+                    // Finished: straight back to the prompt ("Ask Slipstream…"), no green "Done"
+                    // (12-18). The answer, if any, stays below it as the card.
+                    let _ = status;
+                    sh.state = HudState::Idle;
+                    sh.card = !answer.is_empty();
+                    sh.caption = answer;
+                    sh.activity = String::new();
+                    sh.caption_at = Instant::now();
+                }
+            }
+            post();
+            std::thread::sleep(Duration::from_millis(2000));
+            {
+                let mut sh = shared.lock().unwrap();
+                if sh.proc.is_none() && !sh.voice_on {
+                    sh.state = HudState::Idle;
+                }
+            }
+            post();
+        });
+    }
+
+    fn on_char(&mut self, ch: u32) {
+        if !self.editing {
+            return;
+        }
+        match ch {
+            13 => self.submit(),
+            27 => {
+                if self.settings.is_some() {
+                    self.settings = None;
+                } else {
+                    self.dismiss();
+                }
+            }
+            8 => {
+                self.input.pop();
+            }
+            22 => {
+                if let Some(clip) = read_clipboard_text() {
+                    self.input.push_str(&clip);
+                }
+            }
+            c if c >= 32 => {
+                if let Some(chr) = char::from_u32(c) {
+                    self.input.push(chr);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn render(&mut self) {
+        if !self.visible {
+            return;
+        }
+        // Refresh refracted desktop backdrop ~4x/sec while visible
+        if self.last_back.elapsed() >= Duration::from_millis(250) {
+            self.grab_backdrop();
+            self.last_back = Instant::now();
+        }
+
+        let (state, voice_on, caption, caption_at, activity, transcript, transcript_at, is_card) = {
+            let sh = self.shared.lock().unwrap();
+            (sh.state, sh.voice_on, sh.caption.clone(), sh.caption_at, sh.activity.clone(),
+             sh.transcript.clone(), sh.transcript_at, sh.card)
+        };
+        let act_word = action_word(&activity);
+
+        let running = state == HudState::Working || voice_on;
+        if running != self.hidden_from_capture {
+            self.hidden_from_capture = running;
+            unsafe {
+                let _ = SetWindowDisplayAffinity(self.hwnd, if running { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
+            }
+        }
+        let scale = self.dpi / 96.0;
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_frame).as_secs_f32();
+        self.last_frame = now;
+        let t = self.t0.elapsed().as_secs_f32();
+        // Nocturne morph forms (gpu.rs Form order) for what the agent is doing.
+        // The particles morph with what it is doing right now.
+        // 12-18: the idle swirl is the one he likes; thinking, waiting, checking and finding use it.
+        // The 12-18 extra forms (17-23, still in hud.hlsl) are not used: they did not look good.
+        let act_form: Option<u8> = act_word.map(|w| match w {
+            "Typing" | "Pressing" => 3,
+            "Opening" | "Going" | "Switching" => 5,
+            "Clicking" | "Double-clicking" | "Right-clicking" | "Dragging" | "Pointing" | "Holding" => 2,
+            "Looking" | "Turning" | "Watching" | "Reading" => 1,
+            _ => 0,                          // thinking, scrolling, waiting, checking, finding
+        });
+        let want: u8 = match (state, act_form) {
+            (HudState::Working, Some(f)) => f,
+            _ if voice_on => 13,
+            (HudState::Idle, _) => 0,
+            (HudState::Done, _) => 8,
+            (HudState::Stopped, _) => 11,
+            (HudState::Working, None) => 0,
+        };
+        if want != self.form.1 {
+            self.form = (self.form.1, want, now);
+        }
+        let morph_k = (now.duration_since(self.form.2).as_secs_f32() / 0.66).clamp(0.0, 1.0);
+        // Nocturne hue(): Check green, Error red, everything else COOL.
+        let form_tint = match want {
+            8 | 12 => [0.6, 0.871, 0.714, 1.0],
+            11 => [0.945, 0.608, 0.596, 1.0],
+            9 => [0.592, 0.6, 0.643, 1.0],
+            _ => [0.694, 0.8, 1.0, 1.0],
+        };
+        let w_dip = WIN_W as f32;
+        let pill_x = (w_dip - PILL_W) * 0.5;
+        let text_left = pill_x + 20.0;
+        let right_reserve = if state == HudState::Working || voice_on { 118.0 } else { 84.0 };
+        let input_max_w = PILL_W - 20.0 - right_reserve;
+
+        // Measure wrapped input height for downward expansion
+        let input_layout = if state == HudState::Idle && !voice_on && !self.input.is_empty() {
+            self.gfx.layout_text(&self.input, &self.gfx.fonts.input, input_max_w, 96.0).ok()
+        } else {
+            None
+        };
+        let pill_h = match &input_layout {
+            Some((_, _, h)) if *h > 24.0 => (h + 24.0).clamp(PILL_MIN_H, 118.0),
+            _ => PILL_MIN_H,
+        };
+        self.pill_rect = Rect::new(pill_x, PILL_Y, PILL_W, pill_h);
+        self.orb_rect = Rect::new(w_dip * 0.5 - ORB_R - 8.0, ORB_CY - ORB_R - 8.0, (ORB_R + 8.0) * 2.0, (ORB_R + 8.0) * 2.0);
+
+        let btn_cy = PILL_Y + PILL_MIN_H * 0.5;
+        let mic_cx = pill_x + PILL_W - 24.0;
+        self.mic_rect = Rect::new(mic_cx - 16.0, btn_cy - 16.0, 32.0, 32.0);
+        let spk_cx = mic_cx - 36.0;
+        self.spk_rect = Rect::new(spk_cx - 15.0, btn_cy - 15.0, 30.0, 30.0);
+        if state == HudState::Working || voice_on {
+            let sb_cx = mic_cx - 72.0;
+            self.stop_rect = Rect::new(sb_cx - 15.0, btn_cy - 15.0, 30.0, 30.0);
+        } else {
+            self.stop_rect = Rect::default();
+        }
+        self.input_rect = if state == HudState::Idle && !voice_on {
+            Rect::new(pill_x, PILL_Y, PILL_W - 80.0, pill_h)
+        } else {
+            Rect::default()
+        };
+
+        // Measure downward-expanding caption box
+        let mut cap_layout = None;
+        // Answer card: (headline, detail, key fact, fact pill width, headline height, detail alpha)
+        let mut card: Option<(Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout>,
+                              Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout>,
+                              Option<String>, f32, f32, f32)> = None;
+        self.copy_rect = Rect::default();
+        let cap_y = PILL_Y + pill_h + 10.0;
+        let caption = if self.settings.is_some() { String::new() } else { caption };
+        self.settings_rows.clear();
+        let mut settings_heads: Vec<(f32, &'static str)> = Vec::new();
+        let mut settings_vals: Vec<(f32, &'static str, String)> = Vec::new();
+        let brain_now = self.brain.clone();
+        let perms_now = self.perms.clone();
+        if let Some((_, _, mic, sp, vo)) = &self.settings {
+            let mut y = cap_y + 14.0;
+            for (kind, head, cur, dflt) in [(0u8, "Microphone", mic, "Windows default"),
+                                            (1u8, "Speaker", sp, "Windows default"),
+                                            (2u8, "Voice", vo, "Default voice"),
+                                            (3u8, "Brain", &brain_now, "Gemini Live"),
+                                            (4u8, "Permissions", &perms_now, "Ask")] {
+                let row = Rect::new(pill_x + 12.0, y, PILL_W - 24.0, 40.0);
+                self.settings_rows.push((Rect::new(row.x + row.w - 44.0, y, 44.0, 40.0), kind, String::new()));
+                self.settings_rows.push((Rect::new(row.x + 150.0, y, 44.0, 40.0), kind, "<".into()));
+                self.settings_rows.push((Rect::new(row.x + 194.0, y, row.w - 238.0, 40.0), kind, String::new()));
+                let shown = if cur.is_empty() { dflt.to_string() } else { cur.clone() };
+                settings_vals.push((y, head, shown));
+                let _ = settings_heads.len();
+                y += 46.0;
+            }
+            y += 6.0;
+            let h = (y - cap_y + 24.0).min(WIN_H as f32 - cap_y - 8.0);
+            self.cap_h = h;
+            self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, h);
+        } else if (state == HudState::Done || is_card) && !caption.is_empty() && caption != "Done" {
+            let (head, detail) = split_answer(&caption);
+            let fact = key_fact(&head);
+            let typed = head.clone();
+            let fact_w = fact.as_ref().map(|f| (f.chars().count() as f32 * 8.6 + 30.0).min(170.0)).unwrap_or(0.0);
+            let hw = PILL_W - 40.0 - if fact_w > 0.0 { fact_w + 14.0 } else { 0.0 };
+            let max_cap_h = (WIN_H as f32 - cap_y - 16.0).max(60.0);
+            let hl = self.gfx.layout_text(&typed, &self.gfx.fonts.headline, hw, 96.0).ok().map(|x| x.0);
+            let head_h = self.gfx.layout_text(&head, &self.gfx.fonts.headline, hw, 96.0).map(|x| x.2).unwrap_or(24.0).max(24.0);
+            let dl = if detail.is_empty() { None } else {
+                self.gfx.layout_text(&detail, &self.gfx.fonts.caption, PILL_W - 40.0, 120.0).ok() };
+            let dh = dl.as_ref().map(|x| x.2 + 8.0).unwrap_or(0.0);
+            let target_h = (16.0 + head_h + dh + 18.0).clamp(56.0, max_cap_h);
+            if self.cap_h < 1.0 {
+                self.cap_h = target_h;
+            } else {
+                self.cap_h += (target_h - self.cap_h) * 0.35;
+                if (self.cap_h - target_h).abs() < 0.6 { self.cap_h = target_h; }
+            }
+            self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, self.cap_h);
+            let since = caption_at.elapsed().as_secs_f32();
+            let detail_a = ((since - 0.12) / 0.3).clamp(0.0, 1.0);
+            card = Some((hl, dl.map(|x| x.0), fact, fact_w, head_h, detail_a));
+        } else if {
+            // Voice transcript: shown in this same reply panel as the others, not a separate
+            // floating box under it. Only the latest few lines; fades once it stops talking.
+            let total = transcript.chars().count() as f32;
+            let idle_s = transcript_at.elapsed().as_secs_f32() - total / 165.0;
+            !transcript.is_empty() && idle_s < 8.0
+        } {
+            let n = ((transcript_at.elapsed().as_secs_f32() * 165.0) as usize + 1).min(transcript.chars().count());
+            let typed: Vec<char> = transcript.chars().take(n).collect();
+            let start = typed.len().saturating_sub(220);
+            let mut shown: String = typed[start..].iter().collect();
+            if start > 0 {
+                if let Some(sp) = shown.find(' ') { shown = format!("\u{2026}{}", &shown[sp + 1..]); }
+            }
+            let max_cap_h = (WIN_H as f32 - cap_y - 16.0).max(40.0);
+            if let Ok((lay, _, h)) = self.gfx.layout_text(&shown, &self.gfx.fonts.caption, PILL_W - 36.0, max_cap_h - 22.0) {
+                let target_h = (h + 24.0).clamp(42.0, max_cap_h);
+                if self.cap_h < 1.0 {
+                    self.cap_h = target_h;
+                } else {
+                    self.cap_h += (target_h - self.cap_h) * 0.35;
+                    if (self.cap_h - target_h).abs() < 0.6 {
+                        self.cap_h = target_h;
+                    }
+                }
+                self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, self.cap_h);
+                cap_layout = Some(lay);
+            }
+        } else if !caption.is_empty() {
+            let n_chars = ((caption_at.elapsed().as_secs_f32() * 165.0) as usize + 1).min(caption.chars().count());
+            let visible_cap: String = caption.chars().take(n_chars).collect();
+            let max_cap_h = (WIN_H as f32 - cap_y - 16.0).max(40.0);
+            if let Ok((lay, _, h)) = self.gfx.layout_text(&visible_cap, &self.gfx.fonts.caption, PILL_W - 36.0, max_cap_h - 22.0) {
+                let target_h = (h + 24.0).clamp(42.0, max_cap_h);
+                if self.cap_h < 1.0 {
+                    self.cap_h = target_h;
+                } else {
+                    self.cap_h += (target_h - self.cap_h) * 0.35;
+                    if (self.cap_h - target_h).abs() < 0.6 {
+                        self.cap_h = target_h;
+                    }
+                }
+                self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, self.cap_h);
+                cap_layout = Some(lay);
+            }
+        } else {
+            self.cap_h = 0.0;
+            self.cap_rect = Rect::default();
+        }
+        let settings_rows = self.settings_rows.clone();
+        let settings_cur = self.settings.as_ref().map(|s| (s.2.clone(), s.3.clone(), s.4.clone()));
+        let cap_bottom = self.cap_rect.y + self.cap_rect.h;
+
+        // What it is doing: a small pill under the orb ("Clicking…").
+        let act_label = act_word.filter(|_| state == HudState::Working)
+            .map(|w| format!("{w}\u{2026}"));
+        let work_label: String = act_label.clone().unwrap_or_else(|| "Working\u{2026}".to_string());
+        let voice_label: String = act_label.clone().unwrap_or_else(|| "Listening · talk any time".to_string());
+
+        // Nocturne liquid-glass orb palettes
+        let (acc_a, acc_b, orb_mode) = if voice_on {
+            ([0.96, 0.25, 0.42, 1.0], [0.75, 0.45, 1.0, 0.5 + 0.5 * (t * 4.5).sin()], 2.0)
+        } else {
+            match state {
+                HudState::Working => ([0.14, 0.78, 0.88, 1.0], [0.46, 0.58, 1.0, 0.5 + 0.5 * (t * 3.8).sin()], 1.0),
+                HudState::Done => ([0.20, 0.83, 0.60, 1.0], [0.58, 0.94, 0.82, 0.35], 3.0),
+                HudState::Stopped => ([0.98, 0.57, 0.24, 1.0], [0.99, 0.78, 0.48, 0.25], 4.0),
+                HudState::Idle => ([0.38, 0.46, 0.98, 1.0], [0.71, 0.55, 1.0, 0.25 + 0.15 * (t * 1.8).sin()], 0.0),
+            }
+        };
+
+        let params = HudParams {
+            size: [0.0, 0.0],
+            scale,
+            time: t,
+            orb: [w_dip * 0.5 * scale, ORB_CY * scale, ORB_R * scale, orb_mode],
+            // One glass panel: when there is a reply or settings, the bar grows down to hold it.
+            pill: [pill_x * scale, PILL_Y * scale, PILL_W * scale,
+                   (if self.cap_rect.h > 0.0 { cap_bottom - PILL_Y } else { pill_h }) * scale],
+            cap: [0.0, 0.0, 0.0, 0.0],
+            accent_a: acc_a,
+            accent_b: { let _ = acc_b; form_tint },
+            back_info: [0.0, 0.0, 0.0, 1.0],
+            form: [self.form.0 as f32, self.form.1 as f32, morph_k, 0.0],
+            aux: [if running { 1.0 } else { 0.0 }, if card.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0],
+        };
+        let copied = self.copied_at.map(|c| c.elapsed().as_secs_f32() < 1.6).unwrap_or(false);
+        let copy_rect = self.copy_rect;
+
+        let editing = self.editing;
+        // Smooth typing: the caret glides to the end of the text and new letters are
+        // revealed behind it instead of popping in.
+        // Where the text really ends (the last line of a wrapped prompt, not its widest line).
+        let caret_pos: Option<(f32, f32, f32)> = input_layout.as_ref().and_then(|(lay, _, _)| {
+            let n = self.input.encode_utf16().count() as u32;
+            if n == 0 { return None; }
+            let (mut x, mut y) = (0f32, 0f32);
+            let mut m = windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS::default();
+            unsafe { lay.HitTestTextPosition(n - 1, true.into(), &mut x, &mut y, &mut m).ok()?; }
+            Some((x, y, m.height))
+        });
+        let caret_target = match (&input_layout, caret_pos) {
+            (Some(_), Some((x, _, _))) => text_left + x,
+            (Some((_, lw, _)), None) => text_left + lw,
+            (None, _) => text_left,
+        };
+        if caret_target < 0.0 || self.caret_x < 0.0 || caret_target < self.caret_x - 40.0 {
+            self.caret_x = caret_target;
+        } else {
+            self.caret_x += (caret_target - self.caret_x) * (dt * 24.0).min(1.0);
+        }
+        let caret_x = self.caret_x;
+        let gliding = (caret_target - caret_x).abs() > 0.6;
+        let caret_a = if gliding { 1.0 } else { 0.55 + 0.45 * (t * 3.4).cos().max(-1.0) };
+        let mic_rect = self.mic_rect;
+        let stop_rect = self.stop_rect;
+        let cap_rect = self.cap_rect;
+
+        let _ = self.gfx.frame(params, self.dpi, |g| {
+
+            // Top bar text / input
+            if state == HudState::Idle && !voice_on {
+                if let Some((ref lay, lw, lh)) = input_layout {
+                    let ty = if lh > 24.0 { PILL_Y + 12.0 } else { PILL_Y + (PILL_MIN_H - lh) * 0.5 };
+                    let full = Color::rgba(0.96, 0.97, 1.0, 0.98);
+                    if lh <= 24.0 && caret_x >= 0.0 {
+                        let split = caret_x + 1.0;
+                        g.draw_layout_clipped(lay, text_left, ty, full, Rect::new(text_left - 4.0, ty - 4.0, split - text_left + 4.0, lh + 8.0));
+                        g.draw_layout_clipped(lay, text_left, ty, Color::rgba(0.96, 0.97, 1.0, 0.28), Rect::new(split, ty - 4.0, lw + 8.0, lh + 8.0));
+                    } else {
+                        g.draw_layout(lay, text_left, ty, full);
+                    }
+                    if editing {
+                        let cx = if caret_x >= 0.0 { caret_x + 2.0 } else { text_left + lw + 2.0 };
+                        let cx = cx.min(text_left + input_max_w);
+                        let cy = match caret_pos {
+                            Some((_, y, h)) => ty + y + ((h - 17.0) * 0.5).max(0.0),
+                            None => ty + (lh - 16.0).max(0.0),
+                        };
+                        g.fill_round(Rect::new(cx, cy, 2.0, 17.0), 1.0, Color::rgba(0.69, 0.80, 1.0, caret_a));
+                    }
+                } else {
+                    let hint = if editing {
+                        "Type a task and press Enter…"
+                    } else {
+                        "Ask Slipstream…  (F8 · Shift+F8 or the mic to talk)"
+                    };
+                    g.draw_text(
+                        hint,
+                        &g.fonts.status,
+                        Rect::new(text_left, PILL_Y, input_max_w, PILL_MIN_H),
+                        Color::rgba(0.68, 0.73, 0.84, 0.88),
+                    );
+                    if editing {
+                        g.fill_round(Rect::new(text_left - 2.0, PILL_Y + 14.0, 2.0, 18.0), 1.0, Color::rgba(0.69, 0.80, 1.0, caret_a));
+                    }
+                }
+            } else {
+                // What it is doing right now ("Clicking…"), in the main bar.
+                let (lbl, col) = if voice_on {
+                    (voice_label.as_str(), Color::rgba(0.86, 0.89, 0.96, 0.98))
+                } else {
+                    match state {
+                        HudState::Working => (work_label.as_str(), Color::rgba(0.694, 0.80, 1.0, 0.98)),
+                        HudState::Done => ("Done", Color::rgba(0.52, 0.95, 0.76, 0.98)),
+                        _ => ("Stopped", Color::rgba(1.0, 0.78, 0.52, 0.98)),
+                    }
+                };
+                // Centred, with the same light sweep the glass gets (hud.hlsl activeFx).
+                if let Ok((lay, _, _)) = g.layout_text(lbl, &g.fonts.center, PILL_W, PILL_MIN_H) {
+                    if running {
+                        // A slow, smooth breathe (clipped bright bands cut through the glyphs and
+                        // looked glitchy, 12-18). The light sweep stays on the glass.
+                        let k = 0.80 + 0.20 * (0.5 + 0.5 * (t * 2.2).sin());
+                        g.draw_layout(&lay, pill_x, PILL_Y, Color::rgba(col.r, col.g, col.b, col.a * k));
+                    } else {
+                        g.draw_layout(&lay, pill_x, PILL_Y, col);
+                    }
+                }
+            }
+
+            // Mic button
+            let mcx = mic_rect.x + mic_rect.w * 0.5;
+            let mcy = mic_rect.y + mic_rect.h * 0.5;
+            if voice_on {
+                let pulse = 0.5 + 0.5 * (t * 4.8).sin();
+                g.fill_ellipse(mcx, mcy, 17.5, 17.5, Color::rgba(0.96, 0.25, 0.42, 0.22 + 0.20 * pulse));
+                g.fill_ellipse(mcx, mcy, 14.5, 14.5, Color::rgba(0.90, 0.14, 0.34, 0.95));
+                g.draw_text("\u{E720}", &g.fonts.icon, mic_rect, Color::rgba(1.0, 1.0, 1.0, 1.0));
+            } else {
+                g.fill_ellipse(mcx, mcy, 14.5, 14.5, Color::rgba(1.0, 1.0, 1.0, 0.08));
+                g.stroke_ellipse(mcx, mcy, 14.5, 14.5, 1.0, Color::rgba(1.0, 1.0, 1.0, 0.18));
+                g.draw_text("\u{F781}", &g.fonts.icon, mic_rect, Color::rgba(0.80, 0.84, 0.92, 0.90));
+            }
+
+            // Speaker button: voice replies on, or silent (text only, with a slash)
+            {
+                let r = self.spk_rect;
+                let cx = r.x + r.w * 0.5;
+                let cy = r.y + r.h * 0.5;
+                g.fill_ellipse(cx, cy, 13.5, 13.5, Color::rgba(1.0, 1.0, 1.0, 0.08));
+                g.stroke_ellipse(cx, cy, 13.5, 13.5, 1.0, Color::rgba(1.0, 1.0, 1.0, 0.18));
+                let (glyph, col) = if self.silent {
+                    ("\u{E74F}", Color::rgba(1.0, 0.78, 0.52, 0.95))
+                } else {
+                    ("\u{E767}", Color::rgba(0.80, 0.84, 0.92, 0.90))
+                };
+                g.draw_text(glyph, &g.fonts.icon, r, col);
+            }
+
+            // Stop button
+            if stop_rect.w > 1.0 {
+                let scx = stop_rect.x + stop_rect.w * 0.5;
+                let scy = stop_rect.y + stop_rect.h * 0.5;
+                g.fill_ellipse(scx, scy, 13.5, 13.5, Color::rgba(1.0, 1.0, 1.0, 0.10));
+                g.stroke_ellipse(scx, scy, 13.5, 13.5, 1.0, Color::rgba(1.0, 1.0, 1.0, 0.22));
+                g.fill_round(Rect::new(scx - 4.5, scy - 4.5, 9.0, 9.0), 1.8, Color::rgba(0.98, 0.99, 1.0, 0.96));
+            }
+
+            // Hairline between the prompt and what is below it, inside the one panel.
+            if cap_rect.h > 0.0 {
+                g.fill_round(Rect::new(cap_rect.x + 18.0, cap_rect.y - 5.0, cap_rect.w - 36.0, 1.0), 0.5, Color::rgba(1.0, 1.0, 1.0, 0.08));
+            }
+            if settings_cur.is_some() {
+                let n = settings_vals.len();
+                let tint = [0.69f32, 0.80, 1.0];
+                for (i, (y, head, shown)) in settings_vals.iter().enumerate() {
+                    let row = Rect::new(cap_rect.x + 12.0, *y, cap_rect.w - 24.0, 40.0);
+                    // Label: quiet, left. Value: a small glass pill with its own sheen and rim.
+                    g.draw_text(head, &g.fonts.status, Rect::new(row.x + 10.0, row.y, 136.0, row.h),
+                        Color::rgba(0.62, 0.65, 0.73, 1.0));
+                    let pill = Rect::new(row.x + 150.0, row.y + 4.0, row.w - 150.0, 32.0);
+                    g.fill_round(Rect::new(pill.x, pill.y + 2.0, pill.w, pill.h), 16.0, Color::rgba(0.0, 0.0, 0.0, 0.22));
+                    g.fill_round(pill, 16.0, Color::rgba(1.0, 1.0, 1.0, 0.055));
+                    g.fill_round(Rect::new(pill.x + 1.0, pill.y + 1.0, pill.w - 2.0, pill.h * 0.5), 15.0, Color::rgba(1.0, 1.0, 1.0, 0.035));
+                    g.stroke_round(pill, 16.0, 1.0, Color::rgba(1.0, 1.0, 1.0, 0.11));
+                    g.fill_round(Rect::new(pill.x + 18.0, pill.y + 1.0, pill.w - 36.0, 1.0), 0.5, Color::rgba(1.0, 1.0, 1.0, 0.20));
+                    // Chevrons as small round glass buttons in the orb's tint.
+                    for (cx, glyph) in [(pill.x + 17.0, "\u{E76B}"), (pill.x + pill.w - 17.0, "\u{E76C}")] {
+                        g.fill_ellipse(cx, pill.y + pill.h * 0.5, 11.0, 11.0, Color::rgba(tint[0], tint[1], tint[2], 0.10));
+                        g.stroke_ellipse(cx, pill.y + pill.h * 0.5, 11.0, 11.0, 1.0, Color::rgba(tint[0], tint[1], tint[2], 0.30));
+                        g.draw_text(glyph, &g.fonts.icon, Rect::new(cx - 12.0, pill.y, 24.0, pill.h),
+                            Color::rgba(tint[0], tint[1], tint[2], 0.95));
+                    }
+                    g.draw_text(shown, &g.fonts.center, Rect::new(pill.x + 32.0, pill.y, pill.w - 64.0, pill.h),
+                        Color::rgba(0.95, 0.96, 1.0, 1.0));
+                    if i + 1 < n {
+                        g.fill_round(Rect::new(row.x + 10.0, row.y + 43.0, row.w - 20.0, 1.0), 0.5, Color::rgba(1.0, 1.0, 1.0, 0.045));
+                    }
+                }
+                g.draw_text("Esc to close  \u{00B7}  applies to the next request  \u{00B7}  voice always talks through Live", &g.fonts.small,
+                    Rect::new(cap_rect.x + 20.0, cap_rect.y + cap_rect.h - 30.0, cap_rect.w - 40.0, 22.0), Color::rgba(0.52, 0.55, 0.62, 1.0));
+            }
+            // Answer card: headline, key fact pill, short detail, Copy.
+            if let Some((ref hl, ref dl, ref fact, fact_w, head_h, detail_a)) = card {
+                let x = cap_rect.x + 20.0;
+                let y = cap_rect.y + 16.0;
+                if let Some(l) = hl {
+                    let a = (caption_at.elapsed().as_secs_f32() / 0.22).clamp(0.0, 1.0);
+                    g.draw_layout(l, x, y, Color::rgba(0.95, 0.96, 0.99, a));
+                }
+                if let Some(f) = fact {
+                    let pr = Rect::new(cap_rect.x + cap_rect.w - 20.0 - fact_w, y - 1.0, fact_w, 28.0);
+                    g.fill_round(pr, 14.0, Color::rgba(0.694, 0.80, 1.0, 0.14));
+                    g.stroke_round(pr, 14.0, 1.0, Color::rgba(0.694, 0.80, 1.0, 0.50));
+                    g.fill_round(Rect::new(pr.x + 14.0, pr.y + 1.0, pr.w - 28.0, 1.0), 0.5, Color::rgba(1.0, 1.0, 1.0, 0.22));
+                    g.draw_text(f, &g.fonts.center, pr,
+                        Color::rgba(0.86, 0.91, 1.0, 1.0));
+                }
+                if let Some(l) = dl {
+                    g.draw_layout(l, x, y + head_h + 8.0, Color::rgba(0.72, 0.76, 0.86, 0.92 * detail_a));
+                }
+
+            }
+            // Downward-expanding caption text
+            if let Some(ref lay) = cap_layout {
+                g.draw_layout(lay, cap_rect.x + 18.0, cap_rect.y + 12.0, Color::rgba(0.94, 0.96, 1.0, 0.95));
+            }
+        });
+    }
+}
+
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut App;
+    if ptr.is_null() {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    let app = &mut *ptr;
+    match msg {
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_NCHITTEST => {
+            let sx = (lparam.0 & 0xFFFF) as i16 as i32;
+            let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let scale = app.dpi / 96.0;
+            let x = (sx - app.pos.0) as f32 / scale;
+            let y = (sy - app.pos.1) as f32 / scale;
+            if app.pill_rect.contains(x, y) || app.cap_rect.contains(x, y) || app.orb_rect.contains(x, y) {
+                LRESULT(HTCLIENT as isize)
+            } else {
+                LRESULT(HTTRANSPARENT as isize)
+            }
+        }
+        WM_SETCURSOR => {
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            let scale = app.dpi / 96.0;
+            let x = (pt.x - app.pos.0) as f32 / scale;
+            let y = (pt.y - app.pos.1) as f32 / scale;
+            let id = if app.mic_rect.contains(x, y) || app.stop_rect.contains(x, y) || app.spk_rect.contains(x, y)
+                || app.copy_rect.contains(x, y) || app.settings_rows.iter().any(|r| r.0.contains(x, y)) {
+                IDC_HAND
+            } else if app.input_rect.contains(x, y) {
+                IDC_IBEAM
+            } else {
+                IDC_ARROW
+            };
+            if let Ok(cur) = LoadCursorW(None, id) {
+                SetCursor(Some(cur));
+            }
+            LRESULT(1)
+        }
+        WM_LBUTTONDOWN => {
+            let scale = app.dpi / 96.0;
+            let x = ((lparam.0 & 0xFFFF) as i16 as f32) / scale;
+            let y = (((lparam.0 >> 16) & 0xFFFF) as i16 as f32) / scale;
+            if let Some((_, kind, dir)) = app.settings_rows.iter().find(|r| r.0.contains(x, y)).cloned() {
+                app.cycle_setting(kind, dir == "<");
+            } else if app.copy_rect.contains(x, y) {
+                let text = app.shared.lock().unwrap().caption.clone();
+                set_clipboard(&text);
+                app.copied_at = Some(Instant::now());
+            } else if app.spk_rect.contains(x, y) {
+                app.toggle_silent();
+            } else if app.mic_rect.contains(x, y) {
+                app.toggle_voice();
+            } else if app.stop_rect.contains(x, y) {
+                app.stop_running();
+                app.editing = true;
+                app.allow_focus(true);
+                let _ = SetForegroundWindow(hwnd);
+                let _ = SetFocus(Some(hwnd));
+            } else if app.input_rect.contains(x, y) {
+                let st = app.shared.lock().unwrap().state;
+                if st != HudState::Working {
+                    let fg = GetForegroundWindow();
+                    if !fg.0.is_null() && fg != hwnd {
+                        app.target = pick_target(fg, hwnd);
+                    }
+                    app.editing = true;
+                    app.shared.lock().unwrap().state = HudState::Idle;
+                    app.prewarm(app.target);
+                    app.allow_focus(true);
+                    let _ = SetForegroundWindow(hwnd);
+                    let _ = SetFocus(Some(hwnd));
+                }
+            }
+            app.render();
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            match wparam.0 as i32 {
+                HOTKEY_TOGGLE => app.toggle_bar(),
+                HOTKEY_VOICE => app.toggle_voice(),
+                _ => {}
+            }
+            app.render();
+            LRESULT(0)
+        }
+        WM_CHAR => {
+            app.on_char(wparam.0 as u32);
+            app.render();
+            LRESULT(0)
+        }
+        WM_ACTIVATE => {
+            if (wparam.0 & 0xFFFF) == 0 {
+                app.editing = false;
+                app.allow_focus(false);
+                app.render();
+            }
+            LRESULT(0)
+        }
+        WM_APP_DUCK => {
+            app.duck_until = Some(Instant::now() + Duration::from_millis(2500));
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            LRESULT(0)
+        }
+        WM_TIMER | WM_APP_UPDATE => {
+            // Click-through everywhere except the orb, the bar and its panel. HTTRANSPARENT
+            // only passes clicks to windows of this same thread, so the empty parts of the
+            // window swallowed clicks meant for the app below (live: Amazon's checkbox could
+            // not be clicked until the bar was moved away). WS_EX_TRANSPARENT really passes them.
+            {
+                let mut pt = POINT::default();
+                let _ = GetCursorPos(&mut pt);
+                let scale = app.dpi / 96.0;
+                let x = (pt.x - app.pos.0) as f32 / scale;
+                let y = (pt.y - app.pos.1) as f32 / scale;
+                let over = app.visible && (app.pill_rect.contains(x, y) || app.cap_rect.contains(x, y)
+                    || app.orb_rect.contains(x, y));
+                let want_through = !over;
+                if want_through != app.click_through {
+                    app.click_through = want_through;
+                    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                    let t = WS_EX_TRANSPARENT.0 as isize;
+                    let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if want_through { ex | t } else { ex & !t });
+                }
+            }
+            app.shape_window();
+            if let Some(t) = app.duck_until {
+                if Instant::now() >= t {
+                    app.duck_until = None;
+                    if app.visible {
+                        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                    }
+                }
+            }
+            app.render();
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+fn main() -> windows::core::Result<()> {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let hinst = GetModuleHandleW(None)?;
+        let cls = w!("SlipstreamRustHud");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: hinst.into(),
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            lpszClassName: cls,
+            ..Default::default()
+        };
+        RegisterClassW(&wc);
+
+        let mr = monitor_rect_of(None);
+        let ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let hwnd = CreateWindowExW(
+            ex,
+            cls,
+            PCWSTR(w!("Slipstream").as_ptr()),
+            WS_POPUP,
+            mr.0 + (mr.2 - mr.0 - WIN_W) / 2,
+            mr.1 + 8,
+            WIN_W,
+            WIN_H,
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        )?;
+
+        let dpi = (GetDpiForWindow(hwnd) as f32).max(96.0);
+        let scale = dpi / 96.0;
+        let px_w = (WIN_W as f32 * scale).round() as i32;
+        let px_h = (WIN_H as f32 * scale).round() as i32;
+        let pos_x = mr.0 + (mr.2 - mr.0 - px_w) / 2;
+        let pos_y = mr.1 + 8;
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pos_x, pos_y, px_w, px_h, SWP_NOACTIVATE);
+        // Hidden from capture only while the agent runs (so it never sees itself);
+        // otherwise Win+Shift+S and screen recorders can capture the bar.
+
+        let mut gfx = Gfx::new(hwnd, px_w as u32, px_h as u32)?;
+        gfx.capture_backdrop(pos_x, pos_y, px_w as u32, px_h as u32);
+
+        let mut app = Box::new(App {
+            hwnd,
+            gfx,
+            dpi,
+            pos: (pos_x, pos_y),
+            t0: Instant::now(),
+            last_frame: Instant::now(),
+            last_back: Instant::now(),
+            form: (0, 0, Instant::now()),
+            visible: true,
+            editing: false,
+            input: String::new(),
+            caret_x: -1.0,
+            hidden_from_capture: false,
+            click_through: false,
+            rgn_key: Vec::new(),
+            duck_until: None,
+            settings: None,
+            brain: String::new(),
+            perms: String::new(),
+            settings_rows: Vec::new(),
+            devices: Arc::new(Mutex::new((Vec::new(), Vec::new()))),
+            target: None,
+            cap_h: 0.0,
+            pill_rect: Rect::default(),
+            input_rect: Rect::default(),
+            mic_rect: Rect::default(),
+            stop_rect: Rect::default(),
+            spk_rect: Rect::default(),
+            silent: std::fs::read_to_string(slipstream_root().join("results").join("settings.json")).ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| v.get("silent").and_then(|b| b.as_bool())).unwrap_or(false),
+            cap_rect: Rect::default(),
+            orb_rect: Rect::default(),
+            copy_rect: Rect::default(),
+            copied_at: None,
+            root_dir: slipstream_root(),
+            shared: Arc::new(Mutex::new(Shared {
+                state: HudState::Idle,
+                voice_on: false,
+                caption: String::new(),
+                caption_at: Instant::now(),
+                activity: String::new(),
+                transcript: String::new(),
+                transcript_at: Instant::now(),
+            card: false,
+                proc: None,
+                warm: None,
+            })),
+        });
+
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, &mut *app as *mut App as isize);
+        let _ = RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, HOT_KEY_MODIFIERS(MOD_NOREPEAT.0), VK_F8);
+        let _ = RegisterHotKey(Some(hwnd), HOTKEY_VOICE, HOT_KEY_MODIFIERS(MOD_SHIFT.0 | MOD_NOREPEAT.0), VK_F8);
+
+        app.render();
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetTimer(Some(hwnd), 1, 16, None);
+
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    }
+    Ok(())
+}
+
+
+/// End a process and all its children (taskkill /T), without a console window.
+fn kill_tree(pid: u32) {
+    let _ = std::process::Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status();
+}

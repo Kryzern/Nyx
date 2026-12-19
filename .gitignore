@@ -1,0 +1,42 @@
+# environments and caches
+.venv/
+__pycache__/
+.ruff_cache/
+*.pyc
+
+# secrets: never commit
+.env
+.secrets/
+*.key
+*.pem
+
+# run output: logs, recordings, screenshots of the user's screen
+results/
+*.log
+*.wav
+*.jsonl
+
+# local tool state and old snapshots
+.huddle.json
+.huddle.tmp
+.huddle.baselines/
+backup_pre_munger_v3/
+baseline_morning/
+tests_mcp/work/
+sandbox/pyboot/
+
+# Rust build output and old copies
+slipstream-hud/target/
+slipstream-hud/target-stage/
+slipstream-hud/orb.old.rs.txt
+*.old-*
+
+# old hand-made source backups
+*.pre_*
+
+# dev-only collaboration room (not part of the app)
+room.py
+room.html
+Huddle.cmd
+huddle_brief.md
+test_room.py
