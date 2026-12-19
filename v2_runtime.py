@@ -911,6 +911,10 @@ class DisplayDesk:
                     self._entered_since_type = False
                     fid = _focused_id(bgroot)
                     self._typed_in = (fid[0], fid[1], time.perf_counter()) if fid else None
+                elif getattr(self, "vk_typing", False) and _send_vk_text(text):
+                    # Apps that read real keys only (Blender ignored Unicode input, 12-19).
+                    self.sent.append(("type", text))
+                    self._entered_since_type = False
                 elif _send_unicode_text(text) == 0:
                     return {"error": "Windows rejected SendInput"}
                 else:
@@ -1443,6 +1447,42 @@ def _combo_vks(combo: str) -> list[int]:
         else:
             return []
     return out
+
+
+def _send_vk_text(text: str) -> int:
+    """Type text as real key presses on the user's keyboard layout (VkKeyScanW), for apps that
+    ignore Unicode (VK_PACKET) input. Returns 0 (sends nothing) if any character has no key."""
+    import ctypes
+    user = ctypes.windll.user32
+    plan: list[tuple[int, int]] = []
+    for ch in text:
+        if ch == "\n":
+            plan.append((0x0D, 0))
+            continue
+        code = user.VkKeyScanW(ord(ch))
+        if code == -1 or code & 0xFF == 0xFF:
+            return 0
+        vk, shift = code & 0xFF, (code >> 8) & 0xFF
+        if shift & ~1:                          # needs Ctrl/Alt (AltGr): leave it to Unicode typing
+            return 0
+        plan.append((vk, shift & 1))
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort), ("dwFlags", ctypes.c_ulong),
+                    ("time", ctypes.c_ulong), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_ulong), ("ki", KEYBDINPUT), ("padding", ctypes.c_byte * 8)]
+    items = []
+    for vk, shift in plan:
+        sc = user.MapVirtualKeyW(vk, 0)
+        if shift:
+            items.append(INPUT(1, KEYBDINPUT(0x10, user.MapVirtualKeyW(0x10, 0), 0, 0, 0)))
+        items += [INPUT(1, KEYBDINPUT(vk, sc, 0, 0, 0)), INPUT(1, KEYBDINPUT(vk, sc, 2, 0, 0))]
+        if shift:
+            items.append(INPUT(1, KEYBDINPUT(0x10, user.MapVirtualKeyW(0x10, 0), 2, 0, 0)))
+    packet = (INPUT * len(items))(*items)
+    return user.SendInput(len(items), packet, ctypes.sizeof(INPUT))
 
 
 def _send_key_combo(combo: str) -> int:

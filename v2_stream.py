@@ -56,6 +56,10 @@ STREAM_INSTRUCTION = (
     "under the crosshair), then click with no x,y to use what is under the crosshair; mine or "
     "break by clicking with hold_ms (1000-4000); move with key steps with hold_ms (w forward, "
     "w+space to jump forward). "
+    "A menu or command palette that shows a search box (or filters as you type): type the item's "
+    "name and press Enter to pick the top match, in the same act; don't click around guessing. "
+    "Apps without readable labels (3D, canvas, games): their shortcuts go to the area under the "
+    "pointer, and the frame is your only check. "
     "Turn-based games played with arrow keys: plain key taps, no hold_ms; send 8 moves per "
     "act following one steady strategy instead of cycling every direction in turn, "
     "then look at the board: put what it shows of the goal in the act's 'progress' every time, "
@@ -1917,6 +1921,19 @@ def _progress_number(progress: str, ask: str) -> int | None:
 
 
 _CHROME_CTRL = re.compile(r"^(?:\w+:)?\s*(?:system|minimi[sz]e|maximi[sz]e|restore|close)\s*$", re.I)
+
+
+def _ocr_lines(jpeg: bytes) -> list[str]:
+    """Text lines read from a frame by Windows OCR; [] when OCR is unavailable."""
+    try:
+        import asyncio as _a
+        import cv2 as _cv2
+        import targeting
+        img = _cv2.imdecode(np.frombuffer(jpeg, np.uint8), _cv2.IMREAD_GRAYSCALE)
+        res = _a.run(targeting.recognize(img))
+        return [ln.text.strip() for ln in res.lines if len(ln.text.strip()) >= 2]
+    except Exception:
+        return []
 
 
 def _app_controls(listing) -> list[str]:
@@ -4119,6 +4136,50 @@ class StreamAgent:
                                                  "asked for. Read the board itself in the frame; only call done "
                                                  f"when you can see it there.")
                         self.log(f"[target] {want} in the text is a counter, not the target")
+        if (os.environ.get("SLIP_BLIND_RESULT", "1") != "0" and _get(call, "name", "") == "act"
+                and "visible_controls" in result and len(_app_controls(result.get("visible_controls"))) <= 2):
+            # 12-19 Blender: no readable text, so every result said 'no visible text changed'
+            # and 'screen text unchanged' while Shift+A had opened the Add menu; the model
+            # believed nothing happened and pressed Esc / Shift+A again for minutes.
+            result["text_changed"] = (
+                "This app shows no readable text, so text checks cannot see anything here: judge the "
+                "result ONLY from the frame. " + ("The frame CHANGED after this act: look at what is there now."
+                                                  if getattr(self, "_last_changed", False)
+                                                  else "The frame looks the same as before this act."))
+            result.pop("screen_text_now", None)
+            result.pop("text_cursor", None)
+            result.pop("drawn_so_far", None)          # not a drawing canvas: typed text is not 'drawn'
+            result.pop("drawing_note", None)
+            if getattr(self, "_last_changed", False):
+                result.pop("keys_no_effect", None)
+                result.pop("click_check", None)
+            try:
+                import win32api
+                cx, cy = win32api.GetCursorPos()
+                bl, bt, br, bb = self.payload.bounds
+                if bl <= cx < br and bt <= cy < bb:
+                    # 12-19 Blender: after a click in the outliner the pointer stayed there and
+                    # Shift+A opened the outliner's menu ('Failed to find Monkey').
+                    result["pointer_now"] = (f"the mouse pointer is at ({round((cx - bl) * 1000 / (br - bl))}, "
+                                             f"{round((cy - bt) * 1000 / (bb - bt))}): this app's shortcuts act on "
+                                             "the area under it. Click (or point) in the right area first.")
+            except Exception:
+                pass
+            if os.environ.get("SLIP_BLIND_OCR", "1") != "0" and getattr(self, "payload", None) is not None:
+                # Read the frame's own text (Windows OCR, ~70 ms): Blender's outliner said
+                # 'Cylinder' and '> Add Cylinder' while the model, seeing a cylinder hidden in
+                # the cube, kept adding more (12-19).
+                ocr_now = await asyncio.to_thread(_ocr_lines, self.payload.images[0])
+                prev = getattr(self, "_ocr_prev", None)
+                if ocr_now:
+                    result["screen_text_now"] = {"read_by_ocr_from_the_frame": ocr_now[:90]}
+                    if prev is not None:
+                        came = [x for x in ocr_now if x not in prev][:20]
+                        went = [x for x in prev if x not in ocr_now][:20]
+                        if came or went:
+                            result["text_changed"] = {"appeared": came, "disappeared": went,
+                                                      "note": "read by OCR from the frame (may misspell)"}
+                self._ocr_prev = ocr_now
         if getattr(self, "_progress_missing", False) and _get(call, "name", "") == "act":
             self._progress_missing = False
             result["progress_needed"] = ("Your act had no 'progress'. Look at the board in this frame and "
@@ -4678,6 +4739,14 @@ class StreamAgent:
                             out.append(a)
                     actions = tuple(out[:24])
                     self.log(f"[keys] typed text sent as key presses (on-screen keyboard, no text box)")
+        if os.environ.get("SLIP_VK_TYPING", "1") != "0" and any(a.op == "type" for a in actions):
+            try:
+                _named = _app_controls(self._controls(self._observation()[0])[1])
+                self.desk.vk_typing = len(_named) <= 2
+                if self.desk.vk_typing:
+                    self.log("[type] app shows no readable controls: typing with real key presses")
+            except Exception:
+                self.desk.vk_typing = False
         if _nav_only(actions) and os.environ.get("SLIP_SELF_PROGRESS", "1") != "0":
             ask_p = self._ask_text()
             want_p = _target_number(ask_p)

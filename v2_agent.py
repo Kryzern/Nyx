@@ -1075,8 +1075,25 @@ class ClosedLoopAgent:
                         import win32gui
                         cx, cy = win32api.GetCursorPos()
                         l, t, r, b = win32gui.GetWindowRect(root)
-                        if not (l <= cx < r and t <= cy < b) and r - l > 40 and b - t > 40:
-                            cmds.insert(0, f"movepx {(l + r) // 2 - ml} {(t + b) // 2 - mt}")
+                        _vp = getattr(getattr(self.desk, "_pointer", None), "position", None)
+                        _vp_in = bool(_vp and l <= _vp[0] < r and t <= _vp[1] < b)
+                        if (r - l > 40 and b - t > 40
+                                and (not (l <= cx < r and t <= cy < b)
+                                     or (_vp_in and abs(cx - _vp[0]) + abs(cy - _vp[1]) > 4))):
+                            # The REAL cursor: the virtual pointer only posts messages, and
+                            # Blender reads the key's panel from GetCursorPos. Put it where the
+                            # agent last pointed in this window, else the window's middle.
+                            # Injected input, so the takeover detector ignores it.
+                            from v2_runtime import _mouse_events, _send_input
+                            ptr = getattr(self.desk, "_pointer", None)
+                            pos = getattr(ptr, "position", None)
+                            if pos and l <= pos[0] < r and t <= pos[1] < b:
+                                tx, ty = int(pos[0]), int(pos[1])
+                            else:
+                                tx, ty = (l + r) // 2, (t + b) // 2
+                            _send_input(_mouse_events("movepx", tx, ty))
+                            import time as _t
+                            _t.sleep(0.03)
                     except Exception:
                         pass
                 return self._run_desk(cmds, root)
