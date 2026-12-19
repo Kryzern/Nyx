@@ -723,7 +723,7 @@ def stream_live_config(goal: str, *, media_resolution: str = "MEDIA_RESOLUTION_M
         # 12-19 live: "play Sawadika by Lisa" over music came back as Portuguese ("Diga para ele")
         # and as "a radio by LEON": the recognizer guessed the language. Pin it (SLIP_VOICE_LANG=auto
         # restores detection).
-        lang = os.environ.get("SLIP_VOICE_LANG", "en-US")
+        lang = os.environ.get("SLIP_VOICE_LANG", "auto")   # off until tested live
         if lang and lang != "auto":
             cfg.setdefault("speech_config", {})["language_code"] = lang
         # 12-18: 'play' in 'play Back in Black' was lost: 120 ms before detected speech is too
@@ -6886,16 +6886,13 @@ class StreamAgent:
             intro += "\n" + gn
         caret = self._caret_field()
         intro += f"\nText cursor now: {caret_note(caret)}"
+        await self.session.send_realtime_input(text=intro)
         if persistent and not goal and os.environ.get("SLIP_QUIET_INTRO", "1") != "0":
-            # 12-19 live: sent as realtime text, these screen notes were a user turn the model
-            # answered before anyone spoke: it opened Slack, then Edge, with no audio at all.
-            # As context without a turn, it answers only the user's speech.
-            await self.session.send_client_content(turns={"role": "user", "parts": [{"text": intro}]},
-                                                   turn_complete=False)
-            self._awaiting_speech = True             # no call runs until the user has spoken
+            # 12-19 live: the model answered these screen notes before anyone spoke and opened
+            # Slack, then Edge, with no audio at all. No call runs until the user has spoken.
+            # (Sending them as an unfinished client turn instead blocked the mic's audio.)
+            self._awaiting_speech = True
             self._task_ended_at = time.perf_counter()
-        else:
-            await self.session.send_realtime_input(text=intro)
         if runlog.current() is not None:
             runlog.current().event("intro", text=intro)
         self._sent_at = time.perf_counter()
