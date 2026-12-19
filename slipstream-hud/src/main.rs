@@ -53,7 +53,11 @@ const WM_APP_DUCK: u32 = WM_APP + 7;   // the agent needs to click under the bar
 const HOTKEY_TOGGLE: i32 = 1;
 const HOTKEY_VOICE: i32 = 2;
 const VK_SPACE: u32 = 0x20;
-const VK_F8: u32 = 0x77;            // temporary toggle key (12-17): F8 / Shift+F8 instead of Ctrl+Space
+const VK_F8: u32 = 0x77;            // SLIP_HOTKEY_F8=1: F8 / Shift+F8 instead of Ctrl+Space / Ctrl+Shift+Space
+
+fn hotkey_f8() -> bool {
+    std::env::var("SLIP_HOTKEY_F8").map(|v| v == "1").unwrap_or(false)
+}
 const VOICES: [&str; 30] = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede",
     "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome",
     "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima",
@@ -1165,7 +1169,7 @@ impl App {
                     let hint = if editing {
                         "Type a task and press Enter…"
                     } else {
-                        "Ask Slipstream…  (F8 · Shift+F8 or the mic to talk)"
+                        if hotkey_f8() { "Ask Nyx…  (F8 · Shift+F8 or the mic to talk)" } else { "Ask Nyx…  (Ctrl+Space · Ctrl+Shift+Space or the mic to talk)" }
                     };
                     g.draw_text(
                         hint,
@@ -1543,8 +1547,10 @@ fn main() -> windows::core::Result<()> {
         });
 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, &mut *app as *mut App as isize);
-        let _ = RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, HOT_KEY_MODIFIERS(MOD_NOREPEAT.0), VK_F8);
-        let _ = RegisterHotKey(Some(hwnd), HOTKEY_VOICE, HOT_KEY_MODIFIERS(MOD_SHIFT.0 | MOD_NOREPEAT.0), VK_F8);
+        // Ctrl+Space opens the bar, Ctrl+Shift+Space talks (SLIP_HOTKEY_F8=1: F8 / Shift+F8).
+        let (key, base) = if hotkey_f8() { (VK_F8, 0) } else { (VK_SPACE, MOD_CONTROL.0) };
+        let _ = RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, HOT_KEY_MODIFIERS(base | MOD_NOREPEAT.0), key);
+        let _ = RegisterHotKey(Some(hwnd), HOTKEY_VOICE, HOT_KEY_MODIFIERS(base | MOD_SHIFT.0 | MOD_NOREPEAT.0), key);
 
         app.render();
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);

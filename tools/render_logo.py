@@ -6,7 +6,7 @@ S = int(sys.argv[2]); T = float(sys.argv[3]); out = sys.argv[1]
 pos = lambda x, y: np.power(np.maximum(0.0, x), y)
 gauss = lambda x: np.exp(-x * x)
 R = S * 0.40; half = R / 0.826; c = S / 2
-unit = half * 0.826 / 54.0; DOT = 0.62
+unit = half * 0.826 / 54.0; DOT = 1.0
 yy, xx = np.mgrid[0:S, 0:S].astype(np.float64) + 0.5
 p = np.stack([(xx - c) / half, (yy - c) / half], -1)
 def grain(px):
@@ -46,8 +46,8 @@ for i in range(180):
     size_px = (3.5 + .65 * pz) * 1.45 * unit * DOT
     uv = (q - np.array([px_, py_])) / ((3.5 + .65 * pz) * 1.45 * DOT); l = np.linalg.norm(uv, axis=-1)
     aa = 1.5 / size_px
-    core = 1 - np.clip((l - (.62 - aa)) / (2 * aa), 0, 1)
-    halo = .22 * np.exp(-((l / .9) ** 2) * 2.2)
+    core = 1 - np.clip((l - (.66 - aa)) / (2 * aa + .12), 0, 1)
+    halo = .3 * np.exp(-((l / .95) ** 2) * 2.0)
     al = np.clip(core + halo * (1 - core), 0, 1) * (.53 + .46 * pz)
     s = np.clip((pz - .1) / .7, 0, 1); s = s * s * (3 - 2 * s)
     pc = tint * (1 - s) + s

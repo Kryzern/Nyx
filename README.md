@@ -7,7 +7,7 @@
 <p align="center">
   <b>Talk to your PC. It watches the screen and does it.</b><br>
   An open-source Skydive, built for Windows, because everyone else only builds for the Mac.<br>
-  Press <kbd>F8</kbd>, say "add up this invoice in Calculator" or "fill this in from my résumé", and watch it happen :)
+  Press <kbd>Ctrl</kbd> + <kbd>Space</kbd>, say "add up this invoice in Calculator" or "fill this in from my résumé", and watch it happen :)
 </p>
 
 <p align="center">
@@ -82,18 +82,20 @@ cmdkey /generic:Slipstream/Gemini /user:gemini /pass:your-key
 
 Start the bar with `SlipstreamBar.cmd`.
 
-**Your first result:** open Calculator, press <kbd>F8</kbd> and type *work out 15% of 80*. Calculator should show **12** a few seconds later, and the bar says what it did.
+**Your first result:** open Calculator, press <kbd>Ctrl</kbd> + <kbd>Space</kbd> and type *work out 15% of 80*. Calculator should show **12** a few seconds later, and the bar says what it did.
 
 ## Using it
 
-Press <kbd>F8</kbd>, then type a request and press <kbd>Enter</kbd>, or press <kbd>Shift</kbd> + <kbd>F8</kbd> and just talk. Nyx works in the window you were using when you asked.
+Press <kbd>Ctrl</kbd> + <kbd>Space</kbd>, then type a request and press <kbd>Enter</kbd>, or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> and just talk. Nyx works in the window you were using when you asked.
 
 | Key | Action |
 |---|---|
-| <kbd>F8</kbd> | Show or hide the bar |
-| <kbd>Shift</kbd> + <kbd>F8</kbd>, or the mic button | Live voice: talk, interrupt, add to what it's doing |
+| <kbd>Ctrl</kbd> + <kbd>Space</kbd> | Show or hide the bar |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, or the mic button | Live voice: talk, interrupt, add to what it's doing |
 | <kbd>F12</kbd>, <kbd>Esc</kbd> twice, or the stop button | Stop |
 | Move your mouse or type in that window | You take over, and Nyx stops |
+
+If something else already uses Ctrl + Space (some keyboard layouts do), set `SLIP_HOTKEY_F8=1` to use <kbd>F8</kbd> and <kbd>Shift</kbd> + <kbd>F8</kbd> instead.
 
 Some things to try:
 
