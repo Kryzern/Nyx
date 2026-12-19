@@ -671,7 +671,7 @@ impl App {
         let where_str = match self.target {
             Some(h) if unsafe { IsWindow(Some(h)).as_bool() } => {
                 let t = window_text(h);
-                if t.len() > 48 { format!("{}…", &t[..48]) } else { t }
+                if t.chars().count() > 48 { format!("{}…", t.chars().take(48).collect::<String>()) } else { t }
             }
             _ => "the desktop".to_string(),
         };
@@ -792,7 +792,7 @@ impl App {
                         drop(sh);
                         post();
                     } else if line.starts_with("[nyx] ") {
-                        let said = line[13..].trim();
+                        let said = line.strip_prefix("[nyx] ").unwrap_or("").trim();
                         let mut sh = shared.lock().unwrap();
                         if new_reply || sh.transcript.is_empty() {
                             sh.transcript = said.to_string();

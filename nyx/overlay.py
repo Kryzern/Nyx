@@ -545,7 +545,7 @@ class Launcher:
                     self.card.caption, self.card.caption_at = "“" + line[6:].strip() + "”", time.perf_counter()
                     self._redraw()
                 elif voice and line.startswith("[nyx] "):
-                    self.card.caption, self.card.caption_at = line[13:].strip(), time.perf_counter()
+                    self.card.caption, self.card.caption_at = line[len("[nyx] "):].strip(), time.perf_counter()
                     self._redraw()
                 elif line.startswith("{") and '"status"' in line:
                     try:

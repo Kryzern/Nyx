@@ -86,7 +86,7 @@ def parse() -> list[dict]:
         elif line.startswith("[you] "):
             cur["voice"].append(line[6:200])
         elif line.startswith("[nyx] "):
-            cur["said"].append(line[13:200])
+            cur["said"].append(line[len("[nyx] "):200])
         elif line.startswith("{") and '"status"' in line:
             try:
                 cur["outcome"] = json.loads(line)
