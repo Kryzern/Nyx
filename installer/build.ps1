@@ -28,8 +28,14 @@ foreach ($d in "Lib\test", "Lib\idlelib", "Lib\tkinter", "Lib\turtledemo", "tcl"
     $p = Join-Path $stage "python\$d"
     if (Test-Path $p) { Remove-Item $p -Recurse -Force }
 }
-Get-ChildItem (Join-Path $stage "python") -Recurse -Directory -Filter "tests" |
-    Where-Object { $_.FullName -match "site-packages\\(numpy|pandas)" } | Remove-Item -Recurse -Force
+Get-ChildItem (Join-Path $stage "python\Lib\site-packages") -Recurse -Directory |
+    Where-Object { $_.Name -in "tests", "__pycache__" } | Remove-Item -Recurse -Force
+# OpenCV's video file reader (40 MB; Nyx never opens video files), pip, headers, the pywin32 help.
+$sp = Join-Path $stage "python\Lib\site-packages"
+foreach ($d in "$sp\cv2\opencv_videoio_ffmpeg*.dll", "$sp\pip", "$sp\pip-*.dist-info", "$sp\PyWin32.chm",
+               (Join-Path $stage "python\include"), (Join-Path $stage "python\libs")) {
+    Get-Item $d -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+}
 
 Write-Host "== app"
 robocopy (Join-Path $root "nyx") (Join-Path $stage "nyx") /E /XD __pycache__ /XF *.pyc /NFL /NDL /NJH /NJS | Out-Null
