@@ -304,7 +304,8 @@ VOICE_INSTRUCTION = (
     "out loud, never say 'let me', 'I'll try', 'oops' or 'it looks like', and never read out "
     "prices or findings before the task is done. Speak again only when: the task is finished "
     "(one sentence with the outcome), you need a decision only the user can make, or the user "
-    "asks you something. Never repeat what you already said. Only report what you saw on the "
+    "asks you something. Never repeat what you already said: if your opening line already named "
+    "the outcome, call done silently without saying it again. Only report what you saw on the "
     "screen after your last action.\n"
     "If the user interrupts to change direction, drop the old task at once and do the new one. "
     "A request with several parts: finish each part completely before starting the next, and "
@@ -997,13 +998,16 @@ def playback_mismatch(goal: str, screen_text: Any) -> str | None:
     now_t = set(_sig_tokens(now))
     if artist:
         at = _sig_tokens(artist)
-        if at and not all(w in now_t for w in at):
+        artist_ok = bool(at) and (all(w in now_t for w in at)
+                                  or ("".join(at) and "".join(at) in "".join(_sig_tokens(now))))
+        if at and not artist_ok:
             return (f"The player now says 'Now playing: {now}', which does not match the artist asked for "
                     f"({artist}). Do not say it is playing. Find the exact result row for that artist "
                     "and track (the row naming both, not a generic Play button), start it, and check the "
                     "'Now playing' line before calling done.")
     wanted = _sig_tokens(g)
-    if wanted and not (set(wanted) & now_t):
+    now_compact = "".join(_sig_tokens(now))
+    if wanted and not any((w in now_t) or (len(w) >= 3 and w in now_compact) for w in wanted):
         return (f"The player now says 'Now playing: {now}', which does not match the request "
                 f"({g.strip()[:120]}). Do not say it is playing. Pick the exact matching result row, or "
                 "search again, then check the 'Now playing' line before calling done.")
