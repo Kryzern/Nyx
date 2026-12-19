@@ -1,11 +1,12 @@
 <p align="center">
-  <img src="docs/logo.svg" width="120" alt="Nyx logo">
+  <img src="docs/logo.png" width="150" alt="Nyx: a glass orb with particles orbiting inside">
 </p>
 
 <h1 align="center">Nyx</h1>
 
 <p align="center">
   <b>Talk to your PC. It watches the screen and does it.</b><br>
+  An open-source Skydive, built for Windows, because everyone else only builds for the Mac.<br>
   Press <kbd>F8</kbd>, say "add up this invoice in Calculator" or "fill this in from my résumé", and watch it happen :)
 </p>
 
@@ -40,6 +41,8 @@
 
 I wanted a Jarvis for Windows: something I can just talk to while I keep working, that looks at what's on my screen and does the boring part. The agents that do this well are mostly Mac-first, or locked to one company's subscription, and most of them drive your real mouse, so you have to sit there and watch.
 
+So Nyx is a Skydive-style agent that's open source and Windows-first, instead of yet another Mac app.
+
 Nyx streams your screen and your voice to Gemini Live, which hears you, sees what's happening and acts through Windows itself: buttons, fields and menus are pressed by name through UI Automation, and clicks go through a virtual cursor of its own, so your mouse stays yours. It talks back while it works, and it checks the screen before it says it's done.
 
 ## What it does
@@ -58,6 +61,8 @@ Nyx streams your screen and your voice to Gemini Live, which hears you, sees wha
 ## Install
 
 Nyx is a preview, so for now it runs from source. You'll need Windows 10 or 11, Python 3.12, Rust (for the bar) and a [Gemini API key](https://aistudio.google.com/apikey).
+
+**The Gemini key is free, and with Nyx it's effectively unlimited: Nyx keeps itself under 65k tokens a minute, so it stays inside the free tier.**
 
 ```powershell
 git clone https://github.com/Kryzern/Nyx.git
