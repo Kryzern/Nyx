@@ -1,5 +1,5 @@
-"""Haiku as a Slipstream brain: Claude Code (Haiku, effort medium) drives the target window
-through Slipstream's own MCP tools (slip_mcp.py). No Gemini Live in the loop.
+"""Haiku as a Nyx brain: Claude Code (Haiku, effort medium) drives the target window
+through Nyx's own MCP tools (slip_mcp.py). No Gemini Live in the loop.
 
 Picked per request with a prefix ("haiku: fill in this form") or as the default in the bar's
 /settings (Brain: Haiku). "live: ..." or "gemini: ..." forces Gemini Live for one request.
@@ -26,8 +26,8 @@ WORK = ROOT / "results" / "haiku_brain"
 TOOLS = ["slip_attach", "slip_act", "slip_observe", "slip_done", "slip_instant", "slip_open", "slip_windows",
          "slip_find", "slip_wait", "slip_paste_diagram"]
 
-PROMPT = """You control one Windows app window through the slipstream tools. The user typed this request
-into Slipstream's bar:
+PROMPT = """You control one Windows app window through the nyx tools. The user typed this request
+into Nyx's bar:
 
   {goal}
 
@@ -81,7 +81,7 @@ def run(goal: str, window: int, *, confirm: str = "block",
         context: str = "", sandbox: str = "") -> dict[str, Any]:
     WORK.mkdir(parents=True, exist_ok=True)
     cfg = WORK / "mcp.json"
-    cfg.write_text(json.dumps({"mcpServers": {"slipstream": {
+    cfg.write_text(json.dumps({"mcpServers": {"nyx": {
         "command": sys.executable, "args": [str(ROOT / "nyx" / "slip_mcp.py")],
         "env": {"SLIP_MCP_CONFIRM": "auto" if confirm == "auto" else "block"}}}}), encoding="utf-8")
     prompt = PROMPT.format(goal=goal, window=window) + (("\n" + context.strip()) if context else "")
@@ -90,7 +90,7 @@ def run(goal: str, window: int, *, confirm: str = "block",
                    "folder you touch must stay inside that folder.")
     cmd = ["claude", "-p", prompt, "--model", "haiku", "--effort", "medium",
            "--mcp-config", str(cfg), "--strict-mcp-config", "--tools", "",
-           "--allowedTools", ",".join(f"mcp__slipstream__{t}" for t in TOOLS),
+           "--allowedTools", ",".join(f"mcp__nyx__{t}" for t in TOOLS),
            "--output-format", "stream-json", "--verbose"]
     say = status or (lambda state, caption: None)
     say("working", "Haiku is looking")

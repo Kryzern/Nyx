@@ -85,7 +85,7 @@ def parse() -> list[dict]:
             cur["done_refusals"].append(line[16:200])
         elif line.startswith("[you] "):
             cur["voice"].append(line[6:200])
-        elif line.startswith("[slipstream] "):
+        elif line.startswith("[nyx] "):
             cur["said"].append(line[13:200])
         elif line.startswith("{") and '"status"' in line:
             try:

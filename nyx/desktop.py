@@ -328,7 +328,7 @@ class Desktop:
             frame = np.asarray(self.capture.grab(self.monitor))
         h, w = frame.shape[:2]
         if (w, h) != (self.monitor["width"], self.monitor["height"]):
-            raise RuntimeError("Capture geometry changed; restart Slipstream")
+            raise RuntimeError("Capture geometry changed; restart Nyx")
         return frame
 
     @staticmethod

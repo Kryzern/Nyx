@@ -145,7 +145,7 @@ class Receiver:
     def __init__(self):
         self.events = []
         cls = win32gui.WNDCLASS()
-        cls.lpszClassName = "SlipstreamVisionArena"
+        cls.lpszClassName = "NyxVisionArena"
         cls.hInstance = win32api.GetModuleHandle(None)
         cls.lpfnWndProc = self.proc
         win32gui.RegisterClass(cls)

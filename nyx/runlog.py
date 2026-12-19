@@ -145,7 +145,7 @@ class RunLog:
         self.goal = goal
         info = {"goal": goal, "started": self.started.isoformat(timespec="seconds"),
                 "rect": list(rect) if rect else None,
-                "switches": {k: v for k, v in sorted(os.environ.items()) if k.startswith(("SLIP_", "SLIPSTREAM_"))},
+                "switches": {k: v for k, v in sorted(os.environ.items()) if k.startswith(("SLIP_", "NYX_"))},
                 "build": _build_stamp()}
         info.update(_jsonable(meta or {}))
         self.meta = info

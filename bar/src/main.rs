@@ -107,7 +107,7 @@ struct App {
     // /settings: device lists, current picks, and clickable rows (rect, 0=mic 1=speaker, name).
     settings: Option<(Vec<String>, Vec<String>, String, String, String)>,
     settings_rows: Vec<(Rect, u8, String)>,   // (row rect, kind, "" = next / "<" = previous)
-    brain: String,                            // "" = Gemini Live, "Haiku" = Claude Code driving Slipstream
+    brain: String,                            // "" = Gemini Live, "Haiku" = Claude Code driving Nyx
     perms: String,                            // "" = guards on, "Bypass" = no refusals, no confirms (perms.py)
     devices: Arc<Mutex<(Vec<String>, Vec<String>)>>,
     target: Option<HWND>,
@@ -172,7 +172,7 @@ fn set_clipboard(text: &str) {
     }
 }
 
-fn slipstream_root() -> PathBuf {
+fn nyx_root() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         // The folder that holds nyx\v2_stream.py: the install folder, or the repo when
         // run from bar\target\release.
@@ -191,8 +191,8 @@ fn is_skip_class(cls: &str) -> bool {
         "CASCADIA_HOSTING_WINDOW_CLASS"
             | "ConsoleWindowClass"
             | "PseudoConsoleWindow"
-            | "SlipstreamRustHud"
-            | "SlipstreamWorkingOverlay"
+            | "NyxRustHud"
+            | "NyxWorkingOverlay"
             | "Progman"
             | "WorkerW"
             | "Shell_TrayWnd"
@@ -791,7 +791,7 @@ impl App {
                         sh.activity = String::new();
                         drop(sh);
                         post();
-                    } else if line.starts_with("[slipstream] ") {
+                    } else if line.starts_with("[nyx] ") {
                         let said = line[13..].trim();
                         let mut sh = shared.lock().unwrap();
                         if new_reply || sh.transcript.is_empty() {
@@ -826,7 +826,7 @@ impl App {
                 }
                 sh.voice_on = false;
                 if sh.state != HudState::Stopped {
-                    // Finished: straight back to the prompt ("Ask Slipstream…"), no green "Done"
+                    // Finished: straight back to the prompt ("Ask Nyx…"), no green "Done"
                     // (12-18). The answer, if any, stays below it as the card.
                     let _ = status;
                     sh.state = HudState::Idle;
@@ -1461,7 +1461,7 @@ fn main() -> windows::core::Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let hinst = GetModuleHandleW(None)?;
-        let cls = w!("SlipstreamRustHud");
+        let cls = w!("NyxRustHud");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wnd_proc),
             hInstance: hinst.into(),
@@ -1476,7 +1476,7 @@ fn main() -> windows::core::Result<()> {
         let hwnd = CreateWindowExW(
             ex,
             cls,
-            PCWSTR(w!("Slipstream").as_ptr()),
+            PCWSTR(w!("Nyx").as_ptr()),
             WS_POPUP,
             mr.0 + (mr.2 - mr.0 - WIN_W) / 2,
             mr.1 + 8,
@@ -1530,14 +1530,14 @@ fn main() -> windows::core::Result<()> {
             mic_rect: Rect::default(),
             stop_rect: Rect::default(),
             spk_rect: Rect::default(),
-            silent: std::fs::read_to_string(slipstream_root().join("results").join("settings.json")).ok()
+            silent: std::fs::read_to_string(nyx_root().join("results").join("settings.json")).ok()
                 .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
                 .and_then(|v| v.get("silent").and_then(|b| b.as_bool())).unwrap_or(false),
             cap_rect: Rect::default(),
             orb_rect: Rect::default(),
             copy_rect: Rect::default(),
             copied_at: None,
-            root_dir: slipstream_root(),
+            root_dir: nyx_root(),
             shared: Arc::new(Mutex::new(Shared {
                 state: HudState::Idle,
                 voice_on: false,

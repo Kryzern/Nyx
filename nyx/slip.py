@@ -15,6 +15,7 @@ from time import perf_counter as clock
 import requests
 import sounddevice as sd
 import win32api
+import pywintypes
 import win32cred
 import win32gui
 
@@ -517,7 +518,7 @@ async def receive(session, desk, audio=None, blocked=None, frames=None, fast=Fal
                 await frames.follow(session, desk, revision)
 
 
-KEY_TARGET = "Slipstream/Gemini"
+KEY_TARGET = "Nyx/Gemini"
 
 
 def gemini_key():
@@ -526,13 +527,13 @@ def gemini_key():
         return key
     try:
         entry = win32cred.CredRead(KEY_TARGET, win32cred.CRED_TYPE_GENERIC)
-    except win32cred.error as exc:
+    except pywintypes.error as exc:
         if exc.winerror != 1168:  # ERROR_NOT_FOUND
             raise
         if not (sys.stdin and sys.stdin.isatty()):
             # Started by the bar (no console): asking would hang, so say what's missing.
             raise RuntimeError("No Gemini API key. Get a free one at aistudio.google.com/apikey, then run: "
-                               "cmdkey /generic:Slipstream/Gemini /user:gemini /pass:YOUR_KEY")
+                               "cmdkey /generic:Nyx/Gemini /user:gemini /pass:YOUR_KEY")
         return getpass.getpass("Gemini key (hidden): ")
     return entry["CredentialBlob"].decode("utf-16-le")
 
@@ -730,7 +731,7 @@ def main():
         try:
             asyncio.run(live(desk, args))
         except KeyboardInterrupt:
-            log("Slipstream stopped.")
+            log("Nyx stopped.")
 
 
 if __name__ == "__main__":

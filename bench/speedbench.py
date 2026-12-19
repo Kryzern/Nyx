@@ -1,4 +1,4 @@
-"""Paired Gemini 4 Live timing through Slipstream's typed stream and receive loop."""
+"""Paired Gemini 4 Live timing through Nyx's typed stream and receive loop."""
 import sys as _sys, pathlib as _pl  # code lives in nyx/, benchmarks in bench/, tests in tests/
 _sys.path[:0] = [str(_pl.Path(__file__).resolve().parents[1] / _d) for _d in ("nyx", "bench", "tests") if str(_pl.Path(__file__).resolve().parents[1] / _d) not in _sys.path]
 import argparse

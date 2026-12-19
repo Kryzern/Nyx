@@ -79,7 +79,7 @@ cd Nyx
 py -3.12 -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
 cargo build --release --manifest-path bar\Cargo.toml
-cmdkey /generic:Slipstream/Gemini /user:gemini /pass:your-key    # or: setx GEMINI_API_KEY "your-key"
+cmdkey /generic:Nyx/Gemini /user:gemini /pass:your-key    # or: setx GEMINI_API_KEY "your-key"
 scripts\Nyx.cmd
 ```
 
@@ -240,7 +240,6 @@ Nyx is a preview. Things I know about:
 - Chess and other long games still drift.
 - In apps with no readable labels (Blender, games), Nyx moves your real pointer into the window before pressing keys, because those apps send shortcuts to whatever is under it.
 - The bar goes ahead with sends and deletes without asking (see [Safety](#safety)).
-- The code still says Slipstream in places, that was its working name.
 
 Issues and ideas are always welcome :)
 

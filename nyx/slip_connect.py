@@ -1,5 +1,5 @@
-"""Connect Slipstream to a coding agent or AI app as an MCP server, so its model can drive Windows
-through Slipstream (window lock, typing checks, sandbox, confirmations).
+"""Connect Nyx to a coding agent or AI app as an MCP server, so its model can drive Windows
+through Nyx (window lock, typing checks, sandbox, confirmations).
 
   python slip_connect.py claude        Claude Code (user scope)
   python slip_connect.py agy           Antigravity CLI
@@ -36,9 +36,9 @@ def _json_file(path: Path, remove: bool) -> str:
         data = json.loads(path.read_text(encoding="utf-8") or "{}")
     servers = data.setdefault("mcpServers", {})
     if remove:
-        servers.pop("slipstream", None)
+        servers.pop("nyx", None)
     else:
-        servers["slipstream"] = ENTRY
+        servers["nyx"] = ENTRY
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return f"{'removed from' if remove else 'written to'} {path}"
 
@@ -50,13 +50,13 @@ def _codex(remove: bool) -> str:
     if path.exists():
         shutil.copy2(path, path.with_suffix(".toml.bak"))
     lines, out, skip = text.splitlines(), [], False
-    for ln in lines:                                   # drop an old [mcp_servers.slipstream] block
+    for ln in lines:                                   # drop an old [mcp_servers.nyx] block
         if ln.strip().startswith("["):
-            skip = ln.strip() == "[mcp_servers.slipstream]"
+            skip = ln.strip() == "[mcp_servers.nyx]"
         if not skip:
             out.append(ln)
     if not remove:
-        out += ["", "[mcp_servers.slipstream]", f"command = {json.dumps(PY)}", f"args = [{json.dumps(SERVER)}]"]
+        out += ["", "[mcp_servers.nyx]", f"command = {json.dumps(PY)}", f"args = [{json.dumps(SERVER)}]"]
     path.write_text("\n".join(out).strip() + "\n", encoding="utf-8")
     return f"{'removed from' if remove else 'written to'} {path}"
 
@@ -68,11 +68,11 @@ def _cli(argv: list[str]) -> str:
 
 def connect(client: str, remove: bool = False) -> str:
     if client == "claude":
-        _cli(["claude", "mcp", "remove", "--scope", "user", "slipstream"])
-        return "removed" if remove else _cli(["claude", "mcp", "add", "--scope", "user", "slipstream", "--", PY, SERVER])
+        _cli(["claude", "mcp", "remove", "--scope", "user", "nyx"])
+        return "removed" if remove else _cli(["claude", "mcp", "add", "--scope", "user", "nyx", "--", PY, SERVER])
     if client == "agy":
-        _cli(["agy", "mcp", "remove", "slipstream"])
-        return "removed" if remove else _cli(["agy", "mcp", "add", "slipstream", PY, SERVER])
+        _cli(["agy", "mcp", "remove", "nyx"])
+        return "removed" if remove else _cli(["agy", "mcp", "add", "nyx", PY, SERVER])
     if client == "codex":
         return _codex(remove)
     if client == "cursor":
@@ -80,7 +80,7 @@ def connect(client: str, remove: bool = False) -> str:
     if client == "desktop":
         return _json_file(Path(os.environ.get("APPDATA", HOME)) / "Claude" / "claude_desktop_config.json", remove)
     if client == "json":
-        return json.dumps({"mcpServers": {"slipstream": ENTRY}}, indent=2)
+        return json.dumps({"mcpServers": {"nyx": ENTRY}}, indent=2)
     raise SystemExit(__doc__)
 
 

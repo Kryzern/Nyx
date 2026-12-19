@@ -53,11 +53,11 @@ def main():
         return gui.DefWindowProc(hwnd, msg, wp, lp)
 
     cls = gui.WNDCLASS()
-    cls.lpszClassName = "SlipstreamClickBench"
+    cls.lpszClassName = "NyxClickBench"
     cls.hInstance = api.GetModuleHandle(None)
     cls.lpfnWndProc = proc
     gui.RegisterClass(cls)
-    hwnd = gui.CreateWindow(cls.lpszClassName, "Slipstream Click Benchmark", vk.WS_POPUP | vk.WS_VISIBLE,
+    hwnd = gui.CreateWindow(cls.lpszClassName, "Nyx Click Benchmark", vk.WS_POPUP | vk.WS_VISIBLE,
                             (m["width"]-width)//2, (m["height"]-height)//2, width, height,
                             0, 0, cls.hInstance, None)
     dc = gui.GetDC(hwnd)

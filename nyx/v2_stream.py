@@ -109,7 +109,7 @@ _STEP_FIELDS = {
     "end_label": {"type": "STRING", "description": "drop target control name for drag (e.g. folder name)"},
     "text": {"type": "STRING", "description": "text for type"},
     "cell": {"type": "ARRAY", "items": {"type": "INTEGER"},
-             "description": "ONLY when your last result has grid_on_screen (a board/grid Slipstream detected): [column, row] counted from 1 at the TOP-LEFT, instead of x,y. Never for icons, lists or files."},
+             "description": "ONLY when your last result has grid_on_screen (a board/grid Nyx detected): [column, row] counted from 1 at the TOP-LEFT, instead of x,y. Never for icons, lists or files."},
     "keys": {"type": "STRING", "description": "key combo for key, e.g. enter, ctrl+shift+n"},
     "x": {"type": "INTEGER", "description": "0..1000, only if the control has no name"},
     "y": {"type": "INTEGER", "description": "0..1000, only if the control has no name"},
@@ -202,7 +202,7 @@ PROGRESS_TOOL: dict[str, Any] = {
         "evidence": {"type": "STRING", "description": "exact on-screen words that prove it"}}},
 }
 
-# A site asking whether a person is there. Slipstream never clicks through these: it hands
+# A site asking whether a person is there. Nyx never clicks through these: it hands
 # them to the user and waits (live: Amazon's "I am human" check clicked three times).
 _HUMAN_CHECK = re.compile(
     r"\bi am human\b|\bi'?m not a robot\b|verify (that )?you('| a)re (a )?human|are you a robot|"
@@ -1819,7 +1819,7 @@ def instant_command(said: str):
     two minutes" is not a command; "Stop." is)."""
     import re as _re
     words = _re.sub(r"[^a-z ]", "", said.casefold()).strip()
-    words = _re.sub(r"^(slipstream|okay|ok|please|now)\s+", "", words)
+    words = _re.sub(r"^(nyx|okay|ok|please|now)\s+", "", words)
     words = _re.sub(r"\s+(please|now)$", "", words)
     return _INSTANT.get(words)
 
@@ -2306,7 +2306,7 @@ class StreamAgent:
                                                        and win32gui.IsIconic(h))
             return (win32gui.IsWindowVisible(h) and not cloaked.value and bool(win32gui.GetWindowText(h))
                     and not win32gui.GetWindow(h, 4) and sized
-                    and win32gui.GetClassName(h) not in ("SlipstreamWorkingOverlay", "SlipstreamRustHud",
+                    and win32gui.GetClassName(h) not in ("NyxWorkingOverlay", "NyxRustHud",
                                                          "Shell_TrayWnd"))
 
         apps = await asyncio.to_thread(start_apps)
@@ -2314,7 +2314,7 @@ class StreamAgent:
         if hit is None:
             # An existing window named like the request (a terminal tab/window, an editor):
             # focus it even though it is not a Start-menu app (live 12-19: "focus the
-            # Slipstream terminal" failed as not_found while that window was right there).
+            # Nyx terminal" failed as not_found while that window was right there).
             if self.desk.execute:
                 q = (name or "").strip().casefold()
                 stop = {"the", "and", "for", "with", "open", "focus", "window", "one",
@@ -2945,7 +2945,7 @@ class StreamAgent:
                 if not win32gui.IsWindowVisible(h) or win32gui.GetWindow(h, 4):
                     return
                 c = win32gui.GetClassName(h)
-                if c in ("SlipstreamWorkingOverlay", "SlipstreamRustHud", "Shell_TrayWnd",
+                if c in ("NyxWorkingOverlay", "NyxRustHud", "Shell_TrayWnd",
                          "Progman", "WorkerW"):
                     return
                 if not win32gui.GetWindowText(h):
@@ -3204,7 +3204,7 @@ class StreamAgent:
             if getattr(self, "_hold_claim", False) or self._target_quiet() or getattr(self, "_after_nudge", False):
                 self.log(f"[held] {said.strip()}")          # not played: the end check has not answered
             elif not getattr(self, "_mute_speech", False):
-                self.log(f"[slipstream] {said.strip()}")
+                self.log(f"[nyx] {said.strip()}")
                 self._last_said = said.strip()
                 self._last_activity = time.perf_counter()
                 self._reply_text = (getattr(self, "_reply_text", "") + " " + said.strip()).strip()
@@ -5916,7 +5916,7 @@ class StreamAgent:
     def _cells_to_points(self, call):
         """Steps that name a grid cell [col, row] (1-based, top-left) get that cell's centre as
         x,y. Click gym 12-16: given the edges, the model still miscounted squares; naming the
-        cell from the board's own labels and letting Slipstream aim removes the counting."""
+        cell from the board's own labels and letting Nyx aim removes the counting."""
         args = _get(call, "args", None) or {}
         steps = args.get("steps") if isinstance(args, dict) else None
         if not isinstance(steps, list) or not any(isinstance(st, dict) and st.get("cell") for st in steps):
@@ -7723,7 +7723,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
                     brain = prev
             if brain == _brains.LIVE1 and not args.model:
                 # Bar setting "Gemini Live 1 (preview)": the new model, opt-in (5 RPM, small quota).
-                os.environ["SLIPSTREAM_ALLOW_LIVE1"] = "1"
+                os.environ["NYX_ALLOW_LIVE1"] = "1"
                 model = model_policy.LIVE1
                 model_policy.authorize(model, "chat")
             pcfg = _brains.planner_cfg(brain)
@@ -7756,7 +7756,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
                 return 0
         if brain in _brains.config()["drivers"] and args.execute and args.goal:
             # A coding-agent CLI (Haiku via Claude Code, Hydrogen via agy, anything in brains.json)
-            # drives this window through Slipstream's MCP tools; no Live.
+            # drives this window through Nyx's MCP tools; no Live.
 
             def say(state: str, caption: str) -> None:
                 if args.status_stdout:
@@ -7917,7 +7917,7 @@ def main() -> int:
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     except Exception:
         pass
-    ap = argparse.ArgumentParser(description="Slipstream V2 streaming agent (Gemini Live video)")
+    ap = argparse.ArgumentParser(description="Nyx V2 streaming agent (Gemini Live video)")
     ap.add_argument("goal", nargs="?", default="")
     ap.add_argument("--display")
     ap.add_argument("--window")

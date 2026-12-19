@@ -2,7 +2,7 @@
 
 Runs v2_agent.py as a subprocess per attempt, on the secondary display, and prints one
 table: success rate, median wall time, median tokens. Nothing outside the sandbox folder
-F:\\Slipstream\\results\\sandbox is created or changed; Calculator is reset by UIA; Paint is
+results\\sandbox is created or changed; Calculator is reset by UIA; Paint is
 closed without saving.
 
     .venv\\Scripts\\python.exe v2_bench.py --repeats 3

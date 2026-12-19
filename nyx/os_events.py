@@ -5,7 +5,7 @@ change region and a short event log. Native sources feed it from their own threa
 
 - `HookThread`: SetWinEventHook (foreground, top-level show/create, dialogs, menus,
   focus) and optional low-level mouse/keyboard hooks that report only PHYSICAL input
-  (events Windows flags as injected, such as Slipstream's own SendInput, are ignored).
+  (events Windows flags as injected, such as Nyx's own SendInput, are ignored).
 - `DirtyRectSource`: DXGI Desktop Duplication dirty rectangles. Pointer-only updates
   carry no dirty rects, so the cursor is masked for free; the caret is masked here.
 

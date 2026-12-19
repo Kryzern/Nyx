@@ -88,7 +88,7 @@ def run(scenario: str) -> int:
             line = line.rstrip()
             full.write(f"{time.perf_counter() - t0:6.1f}s {line}\n")
             full.flush()
-            if line.startswith(("[call", "[you]", "[voice]", "[done", "[slipstream]", "Traceback")) or "Error" in line:
+            if line.startswith(("[call", "[you]", "[voice]", "[done", "[nyx]", "Traceback")) or "Error" in line:
                 stamped = f"{time.perf_counter() - t0:6.1f}s {line[:240]}"
                 lines.append(stamped)
                 print(stamped, flush=True)
@@ -107,8 +107,8 @@ def run(scenario: str) -> int:
     print("\ntitle changes:", [(round(t, 1), x) for t, x in titles])
     if scenario == "shop":
         items = final.split("| state ", 1)[1].split(",") if "| state " in final else []
-        after_q = [l for l in lines if "[slipstream]" in l and float(l.split("s", 1)[0]) > 31]
-        said = " ".join(l.split("[slipstream]", 1)[1] for l in after_q[:12]).lower()
+        after_q = [l for l in lines if "[nyx]" in l and float(l.split("s", 1)[0]) > 31]
+        said = " ".join(l.split("[nyx]", 1)[1] for l in after_q[:12]).lower()
         answered = "sd" in said and ("hdmi" in said or "cable" in said)
         ok = items == ["sd"] and answered
         print(f"RESULT {'PASS' if ok else 'FAIL'} cart={items} answered_cart_question={answered}")
@@ -127,7 +127,7 @@ def run(scenario: str) -> int:
         return 0 if ok else 1
     if scenario == "hello":
         acted = any(l.split("s ", 1)[1].startswith("[call") and "wait" not in l for l in lines)
-        replied = any("[slipstream]" in l for l in lines)
+        replied = any("[nyx]" in l for l in lines)
         ok = replied and not acted
         print(f"RESULT {'PASS' if ok else 'FAIL'} replied={replied} acted={acted}")
         return 0 if ok else 1

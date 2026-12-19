@@ -40,12 +40,12 @@ from v2_live_adapter import ActionSpec, GeminiLiveTransport, build_uia_candidate
 
 
 def _duck_hud_at(point) -> None:
-    """If Slipstream's own launcher bar covers this point, hide it for a moment (it comes
+    """If Nyx's own launcher bar covers this point, hide it for a moment (it comes
     back by itself) before the click. Proactive, not only after a refusal: its reply panel
     grows down over the page (live: YouTube results under it could not be clicked)."""
     try:
         import win32gui
-        hud = win32gui.FindWindow("SlipstreamRustHud", None)
+        hud = win32gui.FindWindow("NyxRustHud", None)
         if not hud or not win32gui.IsWindowVisible(hud):
             return
         l, t, r, b = win32gui.GetWindowRect(hud)
@@ -230,7 +230,7 @@ class DisplayDesk:
         agent operates the foreground, as Skydive does; it never clicks the other window."""
         _duck_hud_at(point)                  # the launcher bar never stands between it and a click
         refusal = self._window_refusal(point)
-        if refusal and "SlipstreamRustHud" in refusal:
+        if refusal and "NyxRustHud" in refusal:
             # Our own launcher bar sits over the spot (live: YouTube's search box is right
             # under it): ask it to step aside for a moment, then check again.
             try:
@@ -287,7 +287,7 @@ class DisplayDesk:
                 # is busy (loading, video) the hit test falls through it to the desktop, and every
                 # click on YouTube's Search box was refused. Z-order says who is really on top.
                 return None
-            if win32gui.GetClassName(top) in ("SlipstreamWorkingOverlay", "SlipstreamHighlight"):
+            if win32gui.GetClassName(top) in ("NyxWorkingOverlay", "NyxHighlight"):
                 return None                     # our own status card, not another app
             owner = win32gui.GetWindow(top, 4)                                     # GW_OWNER
             while owner:                       # the app's own dialogs (live: Explorer's
@@ -466,7 +466,7 @@ class DisplayDesk:
         return None
 
     def _virtual_mouse(self, op: str, x: int, y: int) -> str | None:
-        """Route mouse action through Slipstream's virtual black cursor (pointer.Pointer)."""
+        """Route mouse action through Nyx's virtual black cursor (pointer.Pointer)."""
         ptr = self._pointer
         if ptr is None:
             from pointer import Pointer
@@ -1250,7 +1250,7 @@ def _topmost_at(point: Point) -> int | None:
             if ex & 0x20 and ex & 0x80000:                 # WS_EX_TRANSPARENT + LAYERED: click-through
                 return
             if win32gui.IsIconic(h) or win32gui.GetClassName(h) in (
-                    "SlipstreamWorkingOverlay", "SlipstreamHighlight", "tooltips_class32"):
+                    "NyxWorkingOverlay", "NyxHighlight", "tooltips_class32"):
                 return
             l, t, r, b = win32gui.GetWindowRect(h)
             if l <= point[0] < r and t <= point[1] < b:

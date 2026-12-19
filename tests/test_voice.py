@@ -260,12 +260,12 @@ class VoiceReplyTests(unittest.TestCase):
              mock.patch("win32gui.IsWindowVisible", return_value=True), \
              mock.patch("win32gui.GetWindow", return_value=0), \
              mock.patch("win32gui.GetClassName", return_value="CASCADIA_HOSTING_WINDOW_CLASS"), \
-             mock.patch("win32gui.GetWindowText", return_value="OC | Slipstream voice echo and early ope"), \
+             mock.patch("win32gui.GetWindowText", return_value="OC | Nyx voice echo and early ope"), \
              mock.patch("win32gui.GetWindowRect", return_value=(0, 0, 1200, 800)), \
              mock.patch("win32gui.IsIconic", return_value=False), \
              mock.patch("ctypes.windll.dwmapi.DwmGetWindowAttribute", return_value=0):
             with mock.patch("win32gui.EnumWindows", side_effect=lambda fn, extra: fn(hwnd, extra)):
-                r = asyncio.run(a.open_app("OC | Slipstream voice echo and early ope"))
+                r = asyncio.run(a.open_app("OC | Nyx voice echo and early ope"))
         self.assertTrue(r["ok"])
         self.assertEqual(retargeted[0][0], hwnd)
         self.assertEqual(retargeted[0][2], "switched")

@@ -1,12 +1,12 @@
-"""Any OpenAI-compatible chat API as a Slipstream driver brain (DeepSeek on Fireworks by default).
+"""Any OpenAI-compatible chat API as a Nyx driver brain (DeepSeek on Fireworks by default).
 
-The model drives the window through Slipstream's own MCP tools (slip_mcp.py), exactly like the
+The model drives the window through Nyx's own MCP tools (slip_mcp.py), exactly like the
 Haiku driver, but there is no CLI agent in between: this file is the whole client loop.
 
 Speed (each behind a flag, all on by default):
   warm server   a resident process (127.0.0.1:8793) keeps the slip_mcp child and the HTTPS
                 connection alive between requests. The bar's call is a thin client that hands
-                the job over; it starts the server the first time. Any .py edit in Slipstream
+                the job over; it starts the server the first time. Any .py edit in Nyx
                 restarts the child (or the server, if this file changed), so edits still apply
                 on the next request. Exits after 30 min idle. --no-warm runs in-process.
   pre-attach    with --window, this file attaches before the first model call, so the model
@@ -63,7 +63,7 @@ How to be fast (every model call costs time):
 - Never re-check with slip_observe when the act result already shows the change.
 Always act through tool calls; never ask the user anything."""
 
-ATTACHED_PROMPT = """The user typed this request into Slipstream's bar:
+ATTACHED_PROMPT = """The user typed this request into Nyx's bar:
 
   {goal}
 
@@ -242,7 +242,7 @@ class Slip:
 
 
 def code_stamp() -> float:
-    """Newest mtime of Slipstream's own .py files: a change means the warm child is stale."""
+    """Newest mtime of Nyx's own .py files: a change means the warm child is stale."""
     best = 0.0
     for p in ROOT.glob("*.py"):
         try:
@@ -314,7 +314,7 @@ async def run_job(job: dict[str, Any], slip: Slip, api: Api, emit_line: Any = No
             final_text = msg.get("content") or ""
             if final_text.strip() or turn == max_turns - 1:
                 break                              # answered in text: take it
-            messages.append({"role": "user", "content": "Keep going with the slipstream tools. "
+            messages.append({"role": "user", "content": "Keep going with the nyx tools. "
                                                         "When the request is done, call slip_done."})
             continue
         frames: list[str] = []

@@ -1,4 +1,4 @@
-"""Perception, frame packaging arms, hybrid grounding, and TPM metering for Slipstream V2.
+"""Perception, frame packaging arms, hybrid grounding, and TPM metering for Nyx V2.
 
 Owns only live_perception.py (paired with test_live_perception.py).
 Imports frozen records directly from v2_contract.py and makes no live API calls.
@@ -262,7 +262,7 @@ def map_atlas_point_to_screen(
 
 
 class FramePackager:
-    """Builds FramePayloads for each Slipstream V2 perception arm."""
+    """Builds FramePayloads for each Nyx V2 perception arm."""
 
     def __init__(
         self,

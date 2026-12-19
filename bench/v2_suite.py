@@ -1,8 +1,8 @@
-"""Slipstream task suite: video (stream) mode, main monitor, automatic ground truth.
+"""Nyx task suite: video (stream) mode, main monitor, automatic ground truth.
 
 Skydive-style everyday tasks, each checked from outside the agent:
   calc-*        Calculator display (UIA)
-  explorer-*    files on disk in the sandbox folder (F:\\Slipstream\\results\\sandbox)
+  explorer-*    files on disk in the sandbox folder (results\\sandbox)
   messy         'organize this folder' in the sandbox, checked by theme
   web-*         local mock pages (results\\web) in an ISOLATED Chrome profile; the page writes
                 its state into document.title, read back from the window title
@@ -154,7 +154,7 @@ def run_stream(goal: str, hwnd: int, rect, *, max_steps: int = 20, timeout: floa
         cmd += ["--sandbox", str(b.SANDBOX)]
     if expect_text:
         cmd += ["--expect-text", expect_text]
-    # SLIP_BRAIN=haiku: Haiku (Claude Code) drives through Slipstream's MCP tools instead of Live.
+    # SLIP_BRAIN=haiku: Haiku (Claude Code) drives through Nyx's MCP tools instead of Live.
     # Any driver prefix from brains.json works (haiku, hydrogen, deepseek ...).
     cmd.append((os.environ["SLIP_BRAIN"] + ": " + goal) if os.environ.get("SLIP_BRAIN") else goal)
     t0 = time.perf_counter()
@@ -238,8 +238,8 @@ class WebForm(ChromeTask):
     name = "web-form"
     url = "form.html"
     goal = ("Fill in this contact form: first name Ada, last name Lovelace, email ada@example.com, country "
-            "United Kingdom, subscribe to the newsletter, message 'Hello from Slipstream'. Then submit it.")
-    want = "FORM|first=Ada|last=Lovelace|email=ada@example.com|country=United Kingdom|sub=true|msg=Hello from Slipstream"
+            "United Kingdom, subscribe to the newsletter, message 'Hello from Nyx'. Then submit it.")
+    want = "FORM|first=Ada|last=Lovelace|email=ada@example.com|country=United Kingdom|sub=true|msg=Hello from Nyx"
 
     def check(self, run):
         t = self.title()
@@ -1657,7 +1657,7 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--thinking", default="", help="live model thinking level, e.g. minimal")
     ap.add_argument("--agent-dir", default="", help="run the agent from this folder (A/B against an older copy)")
-    ap.add_argument("--engine", default="slipstream", choices=["slipstream", "freefall"], help="agent under test")
+    ap.add_argument("--engine", default="nyx", choices=["nyx", "freefall"], help="agent under test")
     ap.add_argument("--extra", default="", help="extra v2_stream args, space separated")
     ap.add_argument("--save-frames", default="", help="folder: keep every frame sent to the model")
     ap.add_argument("--diag", nargs="?", const="excalidraw", help="sandbox playground diagnostics [task]")

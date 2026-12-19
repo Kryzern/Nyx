@@ -127,7 +127,7 @@ def opaque_surface(pt: tuple[int, int]) -> bool:
         import comtypes.client
         import win32gui
         top = win32gui.GetAncestor(win32gui.WindowFromPoint((int(pt[0]), int(pt[1]))), 2)
-        if not top or win32gui.GetClassName(top) == "SlipstreamRustHud":
+        if not top or win32gui.GetClassName(top) == "NyxRustHud":
             return False
         lib = comtypes.client.GetModule("UIAutomationCore.dll")
         auto = comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)

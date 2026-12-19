@@ -1,4 +1,4 @@
-// Slipstream HUD GPU shader:
+// Nyx HUD GPU shader:
 // 1. Nyx-next liquid-glass 3D orb (volumetric sphere with refracted glass rim,
 //    chromatic dispersion, swirling aurora/tide/coral plasma, specular glint,
 //    and subtle 3D dot-matrix shimmer).

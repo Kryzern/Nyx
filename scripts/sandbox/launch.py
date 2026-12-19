@@ -1,4 +1,4 @@
-"""Run the Slipstream test suite inside Windows Sandbox, so the PC stays usable.
+"""Run the Nyx test suite inside Windows Sandbox, so the PC stays usable.
 
 Usage (from scripts/RunTestsInSandbox.cmd):
     scripts/RunTestsInSandbox.cmd                      default set of web tests
@@ -6,7 +6,7 @@ Usage (from scripts/RunTestsInSandbox.cmd):
     scripts/RunTestsInSandbox.cmd --keep-open ...      leave the sandbox open afterwards
 
 The sandbox is a throwaway Windows with its own keyboard, mouse and screen: your input
-never reaches it (unless you click inside its window). F:\\Slipstream is mapped in
+never reaches it (unless you click inside its window). The repo is mapped in
 read-write (results come back), Python and Chrome read-only. Clipboard sharing is off.
 The API key is handed over in a file the sandbox deletes as soon as it has read it.
 """
@@ -40,11 +40,11 @@ def wsb_xml() -> str:
   <VideoInput>Disable</VideoInput>
   <PrinterRedirection>Disable</PrinterRedirection>
   <MappedFolders>
-    {m(ROOT, r"C:\SlipRoot\Slipstream", False)}
+    {m(ROOT, "C:\\SlipRoot\\" + ROOT.name, False)}
     {m(PY_REAL, str(PY_HOME), True)}
     {m(CHROME_DIR, str(CHROME_DIR), True)}
   </MappedFolders>
-  <LogonCommand><Command>C:\\SlipRoot\\Slipstream\\scripts\\sandbox\\inside.cmd</Command></LogonCommand>
+  <LogonCommand><Command>C:\\SlipRoot\\{ROOT.name}\\scripts\\sandbox\\inside.cmd {ROOT.drive}</Command></LogonCommand>
 </Configuration>
 """
 

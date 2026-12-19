@@ -1,6 +1,6 @@
-"""Coding agents driving Slipstream over MCP: Claude Code (Haiku, effort medium) and agy
+"""Coding agents driving Nyx over MCP: Claude Code (Haiku, effort medium) and agy
 (gemini-4-hydrogen-medium), each in two modes on the structured web-form task:
-  delegate  the agent calls slip_run_task (Slipstream's Gemini Live agent does the task)
+  delegate  the agent calls slip_run_task (Nyx's Gemini Live agent does the task)
   direct    the agent's own model drives: slip_attach -> slip_act ... -> slip_done
 Success = the page's own result title (task.check), independent of what the agent says.
 
@@ -24,26 +24,26 @@ WORK = REPO / "tests" / "mcp" / "work"
 WORK.mkdir(parents=True, exist_ok=True)
 OUT = REPO / "results" / "mcp_agents.jsonl"
 
-DELEGATE = ("Use the slipstream MCP server. Call slip_run_task exactly once with window={w!r} and this goal, "
+DELEGATE = ("Use the nyx MCP server. Call slip_run_task exactly once with window={w!r} and this goal, "
             "then report its status and answer. Do not use any other tool.\nGoal: {goal}")
-DIRECT = ("Use the slipstream MCP server to do this task yourself, step by step: call slip_attach with "
+DIRECT = ("Use the nyx MCP server to do this task yourself, step by step: call slip_attach with "
           "window={w!r} and the goal, then slip_act (put several steps in one act when you know them), "
           "read each result, and call slip_done when the page shows it is finished. Do not use "
-          "slip_run_task or any non-slipstream tool.\nGoal: {goal}")
+          "slip_run_task or any non-nyx tool.\nGoal: {goal}")
 
 
 def claude_cmd(prompt: str) -> list[str]:
     cfg = WORK / "claude_mcp.json"
-    cfg.write_text(json.dumps({"mcpServers": {"slipstream": {
+    cfg.write_text(json.dumps({"mcpServers": {"nyx": {
         "command": PY, "args": [SERVER], "env": {"SLIP_MCP_CONFIRM": "auto"}}}}))
     return ["claude", "-p", prompt, "--model", "haiku", "--effort", "medium", "--mcp-config", str(cfg),
-            "--strict-mcp-config", "--allowedTools", "mcp__slipstream__*", "--output-format", "json"]
+            "--strict-mcp-config", "--allowedTools", "mcp__nyx__*", "--output-format", "json"]
 
 
 def agy_cmd(prompt: str) -> list[str]:
-    # Only the Slipstream tools are pre-approved (no blanket skip-permissions).
+    # Only the Nyx tools are pre-approved (no blanket skip-permissions).
     tools = ["slip_windows", "slip_attach", "slip_act", "slip_observe", "slip_done", "slip_instant", "slip_run_task"]
-    settings = json.dumps({"permissions": {"allow": [f"mcp(slipstream/{t})" for t in tools]}})
+    settings = json.dumps({"permissions": {"allow": [f"mcp(nyx/{t})" for t in tools]}})
     return ["agy", "-p", prompt, "--model", "gemini-4-hydrogen-medium", "--output-format", "json",
             "--settings", settings, "--print-timeout", "600s"]
 

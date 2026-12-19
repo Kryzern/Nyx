@@ -15,7 +15,7 @@ try:
     t0 = time.perf_counter()
     p = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=200)
     for l in (p.stdout + p.stderr).splitlines():
-        if l.startswith(("[you]", "[planner]", "[call", "[done", "[voice]", "[slipstream]", "Traceback")) or "Error" in l:
+        if l.startswith(("[you]", "[planner]", "[call", "[done", "[voice]", "[nyx]", "Traceback")) or "Error" in l:
             print(l[:200])
     print("CHECK", task.check({}), round(time.perf_counter() - t0, 1), "s")
 finally:

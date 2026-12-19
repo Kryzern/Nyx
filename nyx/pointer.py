@@ -78,7 +78,7 @@ class Overlay:
         self.command = None
         self.failure = None
         self.hwnd = None
-        threading.Thread(target=self._run, daemon=True, name="Slipstream cursor").start()
+        threading.Thread(target=self._run, daemon=True, name="Nyx cursor").start()
         if not self.ready.wait(2) or self.failure:
             raise RuntimeError(f"Cursor initialization failed: {self.failure}")
 
@@ -102,7 +102,7 @@ class Overlay:
     def _animate(self):
         styles = (vk.WS_EX_LAYERED | vk.WS_EX_TRANSPARENT | vk.WS_EX_TOOLWINDOW |
                   vk.WS_EX_NOACTIVATE | vk.WS_EX_TOPMOST)
-        self.hwnd = gui.CreateWindowEx(styles, "STATIC", "Slipstream pointer", vk.WS_POPUP,
+        self.hwnd = gui.CreateWindowEx(styles, "STATIC", "Nyx pointer", vk.WS_POPUP,
                                        0, 0, SIZE, SIZE, 0, 0, 0, None)
         dc = gui.CreateCompatibleDC(0)
         bits = c.c_void_p()

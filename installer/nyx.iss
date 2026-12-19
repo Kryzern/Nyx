@@ -91,7 +91,7 @@ begin
   begin
     Key := Trim(KeyPage.Values[0]);
     if Key <> '' then
-      Exec(ExpandConstant('{sys}\cmdkey.exe'), '/generic:Slipstream/Gemini /user:gemini /pass:' + Key, '', SW_HIDE, ewWaitUntilTerminated, Code);
+      Exec(ExpandConstant('{sys}\cmdkey.exe'), '/generic:Nyx/Gemini /user:gemini /pass:' + Key, '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
 end;
 

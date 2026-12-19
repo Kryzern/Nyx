@@ -104,7 +104,7 @@ button.on{border-color:var(--info);color:var(--info)}
 .ev{padding:4px 10px;border-bottom:1px solid #161a24;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev:hover{background:#161a24}.ev.sel{background:#1a2133}
 .ev .t{color:var(--dim);display:inline-block;width:52px;font-variant-numeric:tabular-nums}
-.k-you{color:var(--you)}.k-slipstream,.k-nyx{color:#9fe6ff}.k-bad{color:var(--bad)}.k-ok{color:var(--ok)}
+.k-you{color:var(--you)}.k-nyx{color:#9fe6ff}.k-bad{color:var(--bad)}.k-ok{color:var(--ok)}
 .k-warn{color:var(--warn)}.k-dim{color:var(--dim)}
 #detail{height:38%;overflow:auto;border-top:1px solid var(--line);padding:8px 10px;background:var(--panel)}
 #detail pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.4 Consolas,monospace}
@@ -142,11 +142,11 @@ function label(e){
  if(e.kind==='intro')return 'intro sent to the model ('+(e.text||'').length+' chars)';
  if(e.kind==='result')return `RESULT ${e.status} ${e.answer||''}`;
  return e.text||e.kind}
-function kcls(e){if(e.kind==='you')return 'k-you';if(e.kind==='slipstream'||e.kind==='nyx')return 'k-slipstream';
+function kcls(e){if(e.kind==='you')return 'k-you';if(e.kind==='nyx')return 'k-nyx';
  if(e.kind==='tool_result'||e.kind==='call')return bad(e)?'k-bad':'k-ok';
  if(['frame','usage','act_timing','status'].includes(e.kind))return 'k-dim';if(bad(e))return 'k-warn';return ''}
 const groups={all:()=>true,calls:e=>['tool_call','tool_result','call'].includes(e.kind),
- speech:e=>['you','slipstream','nyx','voice'].includes(e.kind),problems:e=>bad(e)&&e.kind!=='frame',
+ speech:e=>['you','nyx','voice'].includes(e.kind),problems:e=>bad(e)&&e.kind!=='frame',
  timing:e=>['act_timing','usage','call'].includes(e.kind),frames:e=>e.kind==='frame'};
 let filt='all',sel=-1,t=0,playing=false,speed=1;
 const fdiv=$('#filters');for(const g in groups){const b=document.createElement('button');b.textContent=g;

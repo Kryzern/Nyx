@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from overlay import _Surface, _font
 
-CLASS = "SlipstreamHighlight"
+CLASS = "NyxHighlight"
 PAD = 28
 
 
@@ -73,7 +73,7 @@ def main() -> None:
     win32gui.RegisterClass(wc)
     ex = (win32con.WS_EX_LAYERED | win32con.WS_EX_TOPMOST | win32con.WS_EX_TOOLWINDOW
           | win32con.WS_EX_TRANSPARENT | 0x08000000)                     # click-through, no activate
-    hwnd = win32gui.CreateWindowEx(ex, CLASS, "Slipstream highlight", win32con.WS_POPUP,
+    hwnd = win32gui.CreateWindowEx(ex, CLASS, "Nyx highlight", win32con.WS_POPUP,
                                    pos[0], pos[1], w, h, 0, 0, wc.hInstance, None)
     c.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)                # WDA_EXCLUDEFROMCAPTURE
     surface.blit(hwnd, render(w, h, label, 0), pos)

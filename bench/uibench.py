@@ -104,11 +104,11 @@ class Harness:
         self.old = gui.GetForegroundWindow()
         self.receipts = []
         cls = gui.WNDCLASS()
-        cls.lpszClassName = "SlipstreamUIBench"
+        cls.lpszClassName = "NyxUIBench"
         cls.hInstance = api.GetModuleHandle(None)
         cls.lpfnWndProc = self.proc
         gui.RegisterClass(cls)
-        self.hwnd = gui.CreateWindow(cls.lpszClassName, "Slipstream UI test", vk.WS_POPUP | vk.WS_VISIBLE,
+        self.hwnd = gui.CreateWindow(cls.lpszClassName, "Nyx UI test", vk.WS_POPUP | vk.WS_VISIBLE,
                                      100, 100, 300, 200, 0, 0, cls.hInstance, None)
         activate(self.hwnd)
         self.desk.focused = self.hwnd

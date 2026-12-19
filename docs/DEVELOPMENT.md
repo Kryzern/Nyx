@@ -1,7 +1,5 @@
 # Development notes
 
-Nyx was called Slipstream while it was being built, so the code and these notes still use that name in places.
-
 ## V2 quick start
 
 Open the target app, then run `StartV2.cmd`. Select the display and enter
@@ -26,7 +24,7 @@ experimental; its performance has not been established by offline tests.
 
 Windows x64 prototype. Run `Start.cmd` and choose P first. Live checks GEMINI_API_KEY,
 then GOOGLE_API_KEY, then Windows Credential Manager (Windows Credentials >
-Generic Credentials > Slipstream/Gemini), then prompts privately.
+Generic Credentials > Nyx/Gemini), then prompts privately.
 Try "Open Calculator". Preview prints proposals but never injects input. Restart
 and choose E to execute. Hold F12 to terminate, including during model calls.
 Type a message and press Enter. `/quit` exits. The launcher uses `live --chat`
@@ -45,7 +43,7 @@ other models and no-screen operation do not use the fast path.
 
 The only allowed cloud model by default is `gemini-4-live`. `--model` cannot
 override this rule. Only the separate `bench/mergebench.py --hydrogen` experiment
-can request `gemini-4-hydrogen`, and only if `SLIPSTREAM_ALLOW_HYDROGEN=1`
+can request `gemini-4-hydrogen`, and only if `NYX_ALLOW_HYDROGEN=1`
 is also set. No fallback. Local mode still allows arbitrary loopback models.
 
 `results/model-audit.jsonl` records UTC timestamps, model, provider, purpose,
@@ -53,7 +51,7 @@ session ID and event for blocked requests, connections, Live sends, generation
 attempts and loopback requests. No message bodies, desktop images, audio,
 tool arguments, keys or responses go into this log. A send event is an SDK
 attempt, not a billing receipt. Audio produces one entry per chunk. Log writes
-must succeed before sending. This covers Slipstream, not other clients using
+must succeed before sending. This covers Nyx, not other clients using
 the same Google project. Existing console and benchmark output are separate.
 
 ```powershell
@@ -74,7 +72,7 @@ interrupts the stroke. Already drawn pixels are not rolled back.
 Bezier points, `circle X Y R` uses a radius in thousandths of the shorter
 display dimension, and `ellipse X Y RX RY` uses axis-relative radii.
 Coordinates are normalized across the primary display (0-1000 per axis).
-For each path Slipstream checks for changed pixels within four pixels of
+For each path Nyx checks for changed pixels within four pixels of
 at least 75% of the centerline. Insufficient change pauses the batch. This
 can reject retracing, low contrast tools and delayed rendering. It does not
 recognize the intended subject. `drag X1 Y1 X2 Y2` is a separate single
@@ -146,7 +144,7 @@ instructions to avoid dangerous actions are not enforcement. F12 cannot undo inp
 The active window can change between observing and dispatching. Stop and restart
 if the session disconnects or the monitor configuration changes.
 
-From PowerShell in F:\Slipstream:
+From PowerShell in the repo folder:
 
 ```powershell
 .\.venv\Scripts\python.exe nyx/slip.py live --no-screen
@@ -168,7 +166,7 @@ JSON line from stdout per request. Diagnostics go to stderr. No listening port.
 {"help":true}
 {"observe":true}
 {"actions":["open notepad"]}
-{"actions":["type Hello from Slipstream"]}
+{"actions":["type Hello from Nyx"]}
 ```
 
 Observe returns a native-resolution base64 JPEG and active title. For exact pixel
@@ -181,7 +179,7 @@ typing. `dispatched` counts commands sent, not verified outcomes. `ms` measures
 controller time, not UI completion. Live's mic-to-tool estimate starts at the
 last audio chunk above a fixed amplitude threshold; background noise can skew it.
 
-Use `focus discord`, then `server Hugging Face` in a separate call. Slipstream
+Use `focus discord`, then `server Hugging Face` in a separate call. Nyx
 hovers over visible icons and requires two matching tooltip reads before clicking.
 Use `channel general` for a visible channel. Navigation checks the Discord title
 and skips already-selected destinations. Raw clicks in the server and channel

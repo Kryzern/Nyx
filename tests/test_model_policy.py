@@ -18,7 +18,7 @@ class PolicyTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "audit.jsonl"
         self.enterContext(patch.object(policy, "AUDIT", self.path))
-        self.enterContext(patch.dict(os.environ, SLIPSTREAM_ALLOW_HYDROGEN="0"))
+        self.enterContext(patch.dict(os.environ, NYX_ALLOW_HYDROGEN="0"))
 
     def rows(self):
         return [json.loads(line) for line in self.path.read_text().splitlines()]
@@ -35,7 +35,7 @@ class PolicyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await policy.generate_hydrogen(client, contents="private", config={})
         generate.assert_not_awaited()
-        with patch.dict(os.environ, SLIPSTREAM_ALLOW_HYDROGEN="1"):
+        with patch.dict(os.environ, NYX_ALLOW_HYDROGEN="1"):
             await policy.generate_hydrogen(client, contents="private", config={})
             with self.assertRaises(PermissionError):
                 async with policy.connect(client, "chat", {}, model=policy.HYDROGEN):

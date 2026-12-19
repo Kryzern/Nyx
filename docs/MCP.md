@@ -1,4 +1,4 @@
-# Slipstream for coding agents (MCP)
+# Nyx for coding agents (MCP)
 
 `nyx/slip_mcp.py` exposes Nyx to any MCP client: Claude Code, Antigravity CLI (agy), Codex, Cursor.
 
@@ -6,7 +6,7 @@
 
 | Mode | Tools | Who decides each step |
 |---|---|---|
-| **Delegate** | `slip_run_task(goal, window)` | Slipstream's own Gemini Live agent. One call. |
+| **Delegate** | `slip_run_task(goal, window)` | Nyx's own Gemini Live agent. One call. |
 | **Drive** | `slip_attach` → `slip_act` … → `slip_done` | The coding agent's own model (Haiku, Hydrogen, any fast model). No Gemini Live. |
 
 Also: `slip_windows` (what can be attached), `slip_observe` (fresh look), `slip_instant` (millisecond shortcuts, no model).
@@ -17,7 +17,7 @@ When a coding agent drives, every `slip_act` goes through the same pipeline as a
 - typing is checked against the field that has the cursor, and copy is confirmed on the clipboard;
 - the Explorer sandbox and drop guard apply;
 - repeat and loop guards apply;
-- Slipstream waits for the screen to settle.
+- Nyx waits for the screen to settle.
 
 Each result says what ran, what changed and why anything was refused, and includes a fresh frame.
 
@@ -33,8 +33,8 @@ agy mcp add nyx <repo>\.venv\Scripts\python.exe <repo>\nyx\slip_mcp.py
 ```
 
 Allow only these tools, not everything:
-- **Claude Code:** `--allowedTools "mcp__slipstream__*"`.
-- **agy:** `--settings '{"permissions":{"allow":["mcp(slipstream/slip_act)", ...]}}'`.
+- **Claude Code:** `--allowedTools "mcp__nyx__*"`.
+- **agy:** `--settings '{"permissions":{"allow":["mcp(nyx/slip_act)", ...]}}'`.
 
 ## Measured (2026-12-16)
 
@@ -43,14 +43,14 @@ Setup:
 - **Check:** the page's own result title, regardless of what the agent claims.
 - **Runs:** 2 per cell, on the main monitor.
 
-| Client, model | Drive (own model) | Delegate (Slipstream Live) |
+| Client, model | Drive (own model) | Delegate (Nyx Live) |
 |---|---|---|
 | Claude Code, Haiku, effort medium | 2/2, 22.2 s / 22.6 s, $0.008 a run | 2/2, 32.4 s / 38.5 s, $0.0035 + Gemini Live |
 | agy, gemini-4-hydrogen-medium | 2/2, 48.0 s / 33.3 s | 2/2, 25.2 s / 32.2 s |
 
 Rerun: `python tests/mcp/agents_mcp.py claude|agy direct|delegate [repeats]`. Protocol check without a model: `python tests/mcp/smoke_mcp.py`.
 
-## Haiku as a brain in Slipstream's own bar
+## Haiku as a brain in Nyx's own bar
 
 You can type a request in the bar and have Haiku do it: Claude Code (Haiku, effort medium) drives the bar's target window through these same tools, with no Gemini Live involved.
 - **One request:** start it with `haiku:`, e.g. `haiku: fill in this form`. Starting with `live:` forces Gemini Live for one request.
@@ -73,9 +73,9 @@ A prefix picks for one request: `haiku: ...`, `hydrogen: ...`, `live: ...` (the 
 - **A driver:** any CLI that can use MCP tools, given its argument list. Placeholders: `{prompt}`, `{mcp_config}`, `{claude_tools}`, `{agy_settings}`.
 - **A planner:** `{"claude_model": "..."}`, or `{"cmd": [..., "{prompt}"]}` for any CLI that prints a reply.
 
-The bar's status works with any client, because it reads Slipstream's own tool log (`results/mcp_events.jsonl`).
+The bar's status works with any client, because it reads Nyx's own tool log (`results/mcp_events.jsonl`).
 
-## Connect Slipstream to your agent
+## Connect Nyx to your agent
 
 ```
 python nyx/slip_connect.py claude | agy | codex | cursor | desktop

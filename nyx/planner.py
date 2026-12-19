@@ -1,11 +1,11 @@
-"""Optional planner for a Slipstream run. Gemini Live (or any executor) still does every action
+"""Optional planner for a Nyx run. Gemini Live (or any executor) still does every action
 and all the talking; the planner only
 
   plan(goal, frame, text)            -> sub-goals, each with what the screen shows when it is done
   check(goal, frame, text, steps)    -> is the request really done? if not, what is missing
   advise(goal, frame, text, fails)   -> a different approach when the executor is stuck
 
-Turned on with SLIP_PLANNER (off by default; Slipstream never depends on it):
+Turned on with SLIP_PLANNER (off by default; Nyx never depends on it):
   SLIP_PLANNER=haiku          Claude Code, Haiku, effort high (SLIP_PLANNER_EFFORT to change)
   SLIP_PLANNER=claude:<model> Claude Code with another model
   SLIP_PLANNER=cmd:<command>  any command: gets the prompt on stdin, prints JSON (BYO model)

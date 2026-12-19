@@ -1,4 +1,4 @@
-"""Step (b) of Decision #83: End-to-end offline integration tests for Slipstream V2.
+"""Step (b) of Decision #83: End-to-end offline integration tests for Nyx V2.
 
 Wires together:
 - v2_contract (Observation, Decision, SceneEvent)

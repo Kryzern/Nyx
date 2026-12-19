@@ -1,8 +1,8 @@
-"""Slipstream as an MCP server for coding agents (Claude Code, Antigravity CLI / agy, ...).
+"""Nyx as an MCP server for coding agents (Claude Code, Antigravity CLI / agy, ...).
 
 Two ways to use it:
 
-  Delegate  slip_run_task(goal, window): Slipstream's own Gemini Live agent does the whole
+  Delegate  slip_run_task(goal, window): Nyx's own Gemini Live agent does the whole
             task and returns the result. One tool call.
   Drive     slip_attach(window, goal) -> slip_act(steps) ... -> slip_done(answer): the coding
             agent's own model decides every step. No Gemini Live in the loop. Each act runs
@@ -18,7 +18,7 @@ Confirmation of risky steps (send, delete, pay, submit) is the operator's settin
 SLIP_MCP_CONFIRM (block | auto), never the calling model's: block (default) refuses them;
 auto is for test pages only.
 
-Run:  F:\\Slipstream\\.venv\\Scripts\\python.exe F:\\Slipstream\\slip_mcp.py   (stdio)
+Run:  .venv\\Scripts\\python.exe nyx\\slip_mcp.py   (stdio)
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ CONFIRM = os.environ.get("SLIP_MCP_CONFIRM", "block")
 if CONFIRM not in ("block", "auto"):
     CONFIRM = "block"
 
-GUIDE = """You are driving a Windows app through Slipstream. Each slip_act runs 1-8 steps in order and
+GUIDE = """You are driving a Windows app through Nyx. Each slip_act runs 1-8 steps in order and
 returns what happened plus a fresh frame. Steps:
   {"op":"click","target_label":"Btn:Submit"}         click a control by its exact name from visible_controls
   {"op":"click","x":512,"y":300}                      only when it has no name: x,y in 0..1000 of the frame
@@ -122,7 +122,7 @@ def _event(kind: str, **kw: Any) -> None:
             f.write(json.dumps({"t": time.time(), "pid": os.getpid(), "kind": kind, **kw}, ensure_ascii=False) + "\n")
     except Exception:
         pass
-mcp = MCPServer("slipstream", instructions=GUIDE)
+mcp = MCPServer("nyx", instructions=GUIDE)
 
 
 def _windows() -> list[dict[str, Any]]:
@@ -138,7 +138,7 @@ def _windows() -> list[dict[str, Any]]:
         if not title or r - l < 200 or b - t < 150 or l <= -30000:
             return
         cls = win32gui.GetClassName(h)
-        if cls in ("Progman", "WorkerW", "Shell_TrayWnd", "SlipstreamRustHud", "Windows.UI.Core.CoreWindow"):
+        if cls in ("Progman", "WorkerW", "Shell_TrayWnd", "NyxRustHud", "Windows.UI.Core.CoreWindow"):
             return
         out.append({"window": h, "title": title[:90], "class": cls})
     win32gui.EnumWindows(cb, None)
@@ -183,14 +183,14 @@ def _compact(result: dict[str, Any]) -> str:
 
 @mcp.tool()
 def slip_windows() -> list[dict[str, Any]]:
-    """Open app windows Slipstream can work in: window id, title, class."""
+    """Open app windows Nyx can work in: window id, title, class."""
     return _windows()
 
 
 @mcp.tool(structured_output=False)
 async def slip_attach(window: str, goal: str = "", sandbox: str = "") -> list[Any]:
     """Start driving one window yourself. window: a title fragment or a window id from slip_windows.
-    goal: what you are trying to do (Slipstream keeps it for its checks and memory). sandbox:
+    goal: what you are trying to do (Nyx keeps it for its checks and memory). sandbox:
     for File Explorer, a folder it must never leave. Returns the controls, the text cursor and a
     frame. Input only ever reaches this window until slip_done or the next attach."""
     from os_events import OsEvents
@@ -440,7 +440,7 @@ def slip_instant(text: str, window: str = "") -> dict[str, Any]:
 
 @mcp.tool()
 async def slip_run_task(goal: str, window: str, max_steps: int = 30, timeout_s: int = 180) -> dict[str, Any]:
-    """Delegate: Slipstream's own agent (Gemini Live) does the whole task in that window and
+    """Delegate: Nyx's own agent (Gemini Live) does the whole task in that window and
     returns status, answer, model calls, tokens and seconds. One call; no frames come back."""
     root = A.root if (A.root and not window) else _find(window)
     if A.agent is not None and root == A.root:

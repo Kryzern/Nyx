@@ -1,4 +1,4 @@
-"""Closed-loop, self-correcting Slipstream V2 agent for real Windows workflows.
+"""Closed-loop, self-correcting Nyx V2 agent for real Windows workflows.
 
 Runs directly on any app open on the target display (Paint, Blender, Discord,
 Settings, Browser) without opening or closing the user's windows:
@@ -194,7 +194,7 @@ def _hits_interactive(pt) -> bool:
 
         import win32gui
         top = win32gui.GetAncestor(win32gui.WindowFromPoint((int(pt[0]), int(pt[1]))), 2)
-        if win32gui.GetClassName(top) == "SlipstreamRustHud":
+        if win32gui.GetClassName(top) == "NyxRustHud":
             return True                                    # our bar is over it: can't tell, don't move
         el = auto.ElementFromPoint(lib.tagPOINT(int(pt[0]), int(pt[1])))
         walker = auto.ControlViewWalker
@@ -1720,7 +1720,7 @@ def main() -> int:
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     except Exception:
         pass
-    parser = argparse.ArgumentParser(description="Slipstream V2 closed-loop self-correcting agent")
+    parser = argparse.ArgumentParser(description="Nyx V2 closed-loop self-correcting agent")
     parser.add_argument("goal", nargs="?", help="Natural-language goal for the target app")
     parser.add_argument("--interactive", action="store_true", help="Choose display, window, goal and mode")
     parser.add_argument("--display", help="Target display rect L,T,R,B (defaults to Monitor 2 if attached)")

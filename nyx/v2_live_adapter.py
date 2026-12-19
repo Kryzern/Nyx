@@ -1,4 +1,4 @@
-"""Offline-testable Gemini 4 Live transport, action parser, and candidate adapters for Slipstream V2.
+"""Offline-testable Gemini 4 Live transport, action parser, and candidate adapters for Nyx V2.
 
 Bridges `live_perception.LiveTransport` to a duck-typed Gemini Live session
 (matching `google.genai` Live methods used in `slip.py` and `sight.py`),
@@ -100,7 +100,7 @@ V2_ACT_TOOL: dict[str, Any] = {
 
 V2_REAL_UI_GUIDANCE = (
     "Icon-only controls (color swatches, toolbar icons) still have accessible names: set target_label "
-    "to what a screen reader would say (e.g. 'Red', 'Pencil') so Slipstream snaps via UIA. "
+    "to what a screen reader would say (e.g. 'Red', 'Pencil') so Nyx snaps via UIA. "
     "Use target_label='' ONLY for blank canvas/viewport drawing (drag/request_crop/key). "
     "Set commit_barrier=true before send/delete/submit."
 )

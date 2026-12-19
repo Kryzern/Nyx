@@ -1,24 +1,24 @@
-"""Which model(s) do a Slipstream request. Gemini Live is the default and always works alone.
+"""Which model(s) do a Nyx request. Gemini Live is the default and always works alone.
 
 brains.json (next to this file) lists what else can be picked in the bar's /settings (Brain row)
 or with a prefix ("haiku: ..."). Anyone can add their own:
 
-  drivers   a coding-agent CLI that drives the window itself through Slipstream's MCP tools
+  drivers   a coding-agent CLI that drives the window itself through Nyx's MCP tools
             (slip_attach / slip_act / slip_done ...). cmd is the argument list; placeholders:
               {prompt}        the task prompt
               {mcp_config}    path of an MCP config JSON for this run (clients that take one)
-              {claude_tools}  comma list of mcp__slipstream__* tool names (Claude Code)
-              {agy_settings}  JSON that pre-approves only the Slipstream tools (agy)
-              {python} {root} this Python and Slipstream's folder (api_brain.py: any
+              {claude_tools}  comma list of mcp__nyx__* tool names (Claude Code)
+              {agy_settings}  JSON that pre-approves only the Nyx tools (agy)
+              {python} {root} this Python and Nyx's folder (api_brain.py: any
                               OpenAI-compatible API, e.g. DeepSeek on Fireworks)
               {goal} {window} {sandbox} {context} {confirm}   the request's own fields
-            Clients without a per-run MCP config need Slipstream registered once:
+            Clients without a per-run MCP config need Nyx registered once:
               python slip_connect.py <client>
   planners  a model that plans for Live and checks its "done" (Live still acts and talks).
             {"claude_model": "haiku"}, or {"cmd": [..., "{prompt}"]} for any CLI that prints
             the reply (plain text or a JSON envelope with response/result/text).
 
-Status in the bar comes from Slipstream's own MCP event log (results/mcp_events.jsonl), so it
+Status in the bar comes from Nyx's own MCP event log (results/mcp_events.jsonl), so it
 works the same whichever client drives.
 """
 from __future__ import annotations
@@ -57,8 +57,8 @@ DEFAULT = {
     },
 }
 
-PROMPT = """You control one Windows app window through the slipstream tools. The user typed this request
-into Slipstream's bar:
+PROMPT = """You control one Windows app window through the nyx tools. The user typed this request
+into Nyx's bar:
 
   {goal}
 
@@ -70,7 +70,7 @@ into Slipstream's bar:
    click the next field, type ...). Read each result; a refusal says why and nothing ran.
 3. When the screen shows the request is done, call slip_done. If the user asked a question,
    put the answer in slip_done's answer, short and plain.
-Only work in the attached window (or the one slip_open gave you). Use only the slipstream tools.
+Only work in the attached window (or the one slip_open gave you). Use only the nyx tools.
 Do not ask the user anything; do your best and finish."""
 
 
@@ -149,12 +149,12 @@ def _caption(steps: list[dict[str, Any]]) -> str:
 def _cmd(spec: list[str], prompt: str, confirm: str, extra: dict[str, str] | None = None) -> list[str]:
     WORK.mkdir(parents=True, exist_ok=True)
     cfg = WORK / "mcp.json"
-    cfg.write_text(json.dumps({"mcpServers": {"slipstream": {
+    cfg.write_text(json.dumps({"mcpServers": {"nyx": {
         "command": sys.executable, "args": [str(ROOT / "nyx" / "slip_mcp.py")],
         "env": {"SLIP_MCP_CONFIRM": "auto" if confirm == "auto" else "block"}}}}), encoding="utf-8")
     subs = {"{prompt}": prompt, "{mcp_config}": str(cfg), "{python}": sys.executable, "{root}": str(ROOT),
-            "{claude_tools}": ",".join(f"mcp__slipstream__{t}" for t in TOOLS),
-            "{agy_settings}": json.dumps({"permissions": {"allow": [f"mcp(slipstream/{t})" for t in TOOLS]}})}
+            "{claude_tools}": ",".join(f"mcp__nyx__{t}" for t in TOOLS),
+            "{agy_settings}": json.dumps({"permissions": {"allow": [f"mcp(nyx/{t})" for t in TOOLS]}})}
     subs.update(extra or {})
     out = []
     for a in spec:
@@ -167,7 +167,7 @@ def _cmd(spec: list[str], prompt: str, confirm: str, extra: dict[str, str] | Non
 def run_driver(name: str, goal: str, window: int, *, confirm: str = "block",
                status: Callable[[str, str], None] | None = None, timeout_s: float = 300,
                context: str = "", sandbox: str = "") -> dict[str, Any]:
-    """A coding-agent CLI drives the window through Slipstream's MCP tools; no Gemini Live."""
+    """A coding-agent CLI drives the window through Nyx's MCP tools; no Gemini Live."""
     spec = config()["drivers"][name]
     prompt = PROMPT.format(goal=goal, window=window) + (("\n" + context.strip()) if context else "")
     if sandbox:
@@ -204,7 +204,7 @@ def run_driver(name: str, goal: str, window: int, *, confirm: str = "block",
     reader.start()
     done: dict[str, Any] | None = None
     acts, steps, pos = 0, [], start
-    while True:                                    # follow Slipstream's own MCP event log
+    while True:                                    # follow Nyx's own MCP event log
         finished = proc.poll() is not None
         try:
             with open(EVENTS, "r", encoding="utf-8") as f:

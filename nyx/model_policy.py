@@ -10,7 +10,7 @@ from pathlib import Path
 
 LIVE = "gemini-4-live"
 HYDROGEN = "gemini-4-hydrogen"
-LIVE1 = "gemini-live-1"            # 12-16 release; opt-in only (SLIPSTREAM_ALLOW_LIVE1=1), 5 RPM
+LIVE1 = "gemini-live-1"            # 12-16 release; opt-in only (NYX_ALLOW_LIVE1=1), 5 RPM
 AUDIT = (Path(__file__).resolve().parents[1] / "results") / "model-audit.jsonl"
 
 
@@ -31,10 +31,10 @@ class Audit:
 
 
 def authorize(model, purpose, *, reasoning=False):
-    allowed = model == LIVE or (model == LIVE1 and os.getenv("SLIPSTREAM_ALLOW_LIVE1") == "1")
+    allowed = model == LIVE or (model == LIVE1 and os.getenv("NYX_ALLOW_LIVE1") == "1")
     if reasoning:
         allowed = (model == HYDROGEN and purpose == "mergebench"
-                   and os.getenv("SLIPSTREAM_ALLOW_HYDROGEN") == "1")
+                   and os.getenv("NYX_ALLOW_HYDROGEN") == "1")
     if not allowed:
         Audit(model, purpose).record("blocked")
         raise PermissionError("Cloud model blocked. Only gemini-4-live is enabled by default. "

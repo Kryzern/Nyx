@@ -37,7 +37,7 @@ class Pages:
     def window(self):
         cls = gui.WNDCLASS()
         cls.hInstance = win32api.GetModuleHandle(None)
-        cls.lpszClassName = "SlipstreamPathBench"
+        cls.lpszClassName = "NyxPathBench"
         cls.lpfnWndProc = self.proc
         cls.hbrBackground = vk.COLOR_WINDOW + 1
         gui.RegisterClass(cls)

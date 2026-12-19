@@ -1,4 +1,4 @@
-"""Slipstream floating bar: sleek modern top pill with downward-expanding text,
+"""Nyx floating bar: sleek modern top pill with downward-expanding text,
 60 fps refresh, Ctrl+Space summon/dismiss, and live full-duplex microphone toggle.
 
 Run as its own process:
@@ -24,7 +24,7 @@ from PIL import Image, ImageDraw, ImageFont
 W, H = 720, 380
 BAR_W, BAR_H = 560, 48
 FONT_PATH = r"C:\Windows\Fonts\SegUIVar.ttf"
-CLASS = "SlipstreamWorkingOverlay"
+CLASS = "NyxWorkingOverlay"
 WM_APP_REDRAW = win32con.WM_APP + 1
 WDA_EXCLUDEFROMCAPTURE = 0x11
 
@@ -218,7 +218,7 @@ class Card:
                 caret_x = text_left + PILL_FONT.getlength(last_line) + 2
                 caret_y = (start_y + (len(input_lines) - 1) * line_h + 9) if len(input_lines) > 1 else row_cy
             else:
-                hint = "Type a task and press Enter…" if self.editing else "Ask Slipstream…  (Ctrl+Space · click mic to talk)"
+                hint = "Type a task and press Enter…" if self.editing else "Ask Nyx…  (Ctrl+Space · click mic to talk)"
                 d.text((text_left, row_cy), hint, font=PILL_FONT, fill=(136, 146, 166, 255), anchor="lm")
                 caret_x, caret_y = text_left - 1, row_cy
             if self.editing and int(t * 2.2) % 2 == 0:
@@ -370,7 +370,7 @@ class Launcher:
         win32gui.PostMessage(self.hwnd, WM_APP_REDRAW, 0, 0)
 
     def show_bar(self) -> None:
-        """Bring the Slipstream bar up and focus its input box, targeting the active app."""
+        """Bring the Nyx bar up and focus its input box, targeting the active app."""
         fg = c.windll.user32.GetForegroundWindow()
         if fg and fg != self.hwnd:
             self.target = pick_target(fg)
@@ -380,7 +380,7 @@ class Launcher:
         self._redraw()
 
     def dismiss(self) -> None:
-        """Hide the Slipstream bar and return focus to the previous app."""
+        """Hide the Nyx bar and return focus to the previous app."""
         self.card.editing = False
         self._drop_warm()
         self.visible = False
@@ -544,7 +544,7 @@ class Launcher:
                 elif voice and line.startswith("[you] "):
                     self.card.caption, self.card.caption_at = "“" + line[6:].strip() + "”", time.perf_counter()
                     self._redraw()
-                elif voice and line.startswith("[slipstream] "):
+                elif voice and line.startswith("[nyx] "):
                     self.card.caption, self.card.caption_at = line[13:].strip(), time.perf_counter()
                     self._redraw()
                 elif line.startswith("{") and '"status"' in line:
@@ -648,7 +648,7 @@ def main() -> None:
     wc.hInstance = win32api.GetModuleHandle(None)
     win32gui.RegisterClass(wc)
     ex = (win32con.WS_EX_LAYERED | win32con.WS_EX_TOPMOST | win32con.WS_EX_TOOLWINDOW | 0x08000000)
-    hwnd = win32gui.CreateWindowEx(ex, CLASS, "Slipstream working", win32con.WS_POPUP,
+    hwnd = win32gui.CreateWindowEx(ex, CLASS, "Nyx working", win32con.WS_POPUP,
                                    card.pos[0], card.pos[1], W, H, 0, 0, wc.hInstance, None)
     card.hwnd = hwnd
     c.windll.user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
