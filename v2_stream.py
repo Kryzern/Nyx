@@ -1724,6 +1724,44 @@ def _looks_like_address(text: str) -> bool:
         "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(:\d+)?(/\S*)?$", t) is not None or t.startswith("localhost"))
 
 
+def _free_spot(rect: tuple[int, int, int, int], root: int | None = None) -> tuple[int, int] | None:
+    """A point in the window with no button, link, field or text over it (an empty part of a
+    canvas), trying the middle first. None when UIA cannot tell. Uses the controls' rectangles:
+    a hit test right after a page change answered with the canvas under a button (12-19)."""
+    try:
+        import comtypes.client
+        import win32gui
+        lib = comtypes.client.GetModule("UIAutomationCore.dll")
+        auto = comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+        l, t, r, b = rect
+        h = root or win32gui.WindowFromPoint(((l + r) // 2, (t + b) // 2))
+        busy = (50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50020, 50031)
+        cond = auto.CreateOrCondition(auto.CreatePropertyCondition(30003, busy[0]),
+                                      auto.CreatePropertyCondition(30003, busy[1]))
+        for ct in busy[2:]:
+            cond = auto.CreateOrCondition(cond, auto.CreatePropertyCondition(30003, ct))
+        found = auto.ElementFromHandle(h).FindAll(4, cond)
+        boxes = []
+        for i in range(min(found.Length, 400)):
+            el = found.GetElement(i)
+            try:
+                if el.CurrentIsOffscreen:
+                    continue
+                rc = el.CurrentBoundingRectangle
+            except Exception:
+                continue
+            w, hh = rc.right - rc.left, rc.bottom - rc.top
+            if 0 < w < (r - l) * 0.8 and 0 < hh < (b - t) * 0.8:
+                boxes.append((rc.left - 10, rc.top - 10, rc.right + 10, rc.bottom + 10))
+        for fx, fy in ((0.5, 0.55), (0.3, 0.7), (0.7, 0.7), (0.3, 0.4), (0.7, 0.4), (0.5, 0.85), (0.2, 0.55), (0.8, 0.55)):
+            pt = (int(l + (r - l) * fx), int(t + (b - t) * fy))
+            if not any(x0 <= pt[0] < x1 and y0 <= pt[1] < y1 for x0, y0, x1, y1 in boxes):
+                return pt
+    except Exception:
+        pass
+    return None
+
+
 def focus_page_from_address_bar(root: int) -> bool:
     """If the browser's address bar has keyboard focus, move it into the page."""
     import bg_input
@@ -2632,16 +2670,54 @@ class StreamAgent:
                 import bg_input
                 import win32gui
                 l, t_, r, b = win32gui.GetWindowRect(self.root)
-                await asyncio.to_thread(bg_input.move, self.root, ((l + r) // 2, (t_ + b) // 2 + 40))
+                spot = ((l + r) // 2, (t_ + b) // 2 + 40)
+                if os.environ.get("SLIP_PASTE_SPOT", "1") != "0":
+                    # 12-19 suite: on an empty Excalidraw board the middle is its welcome screen
+                    # (buttons), and it ignores a paste unless the pointer is over the canvas:
+                    # nothing appeared, three times. Pick a spot with no control under it, and
+                    # put the real pointer there too (with it elsewhere the page saw it leave).
+                    spot = await asyncio.to_thread(_free_spot, (l, t_, r, b), self.root) or spot
+                await asyncio.to_thread(bg_input.move, self.root, spot)
+                if os.environ.get("SLIP_PASTE_SPOT", "1") != "0" and not getattr(self.desk, "background", False):
+                    from v2_runtime import _mouse_events, _send_input
+                    await asyncio.to_thread(_send_input, _mouse_events("movepx", *spot))
+                    ptr = getattr(self.desk, "_pointer", None)
+                    if ptr is not None and hasattr(ptr, "position"):
+                        ptr.position = spot
                 await asyncio.sleep(0.05)
             except Exception:
                 pass
             steps.append({"op": "key", "keys": "shift+2" if info["format"] == "excalidraw" else "ctrl+shift+h"})
             steps.append({"op": "key", "keys": "escape"})   # no selection boxes left around it
+        pre_thumb = None
+        if board and os.environ.get("SLIP_PASTE_REAL", "1") != "0":
+            try:
+                pre_thumb = await asyncio.to_thread(self._paste_thumb)
+            except Exception:
+                pre_thumb = None
         result, desc = await self.handle_act({"name": "act", "args": {"steps": steps}})
         if board:
             await asyncio.sleep(0.3)
-            await asyncio.to_thread(self._paste_remember)
+            landed = True
+            if pre_thumb is not None:
+                # 12-19: a paste that showed nothing was still remembered as "my last paste",
+                # and the next one pressed undo up to 3 times: on a real board that undoes the
+                # user's own edits. Remember it only if the screen changed.
+                try:
+                    import numpy as np
+                    post = await asyncio.to_thread(self._paste_thumb)
+                    landed = post.shape != pre_thumb.shape or float(
+                        (np.abs(post.astype(np.int16) - pre_thumb.astype(np.int16)) > 12).mean()) > 0.005
+                except Exception:
+                    landed = True
+            if landed:
+                await asyncio.to_thread(self._paste_remember)
+            else:
+                try:
+                    self._PASTE_STATE.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                self.log("[paste] nothing changed on screen: not remembered as a paste")
         if str(result.get("status", "")) in ("halted",):
             return result
         result = dict(result)
