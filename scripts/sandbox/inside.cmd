@@ -1,5 +1,5 @@
 @echo off
-rem Runs INSIDE Windows Sandbox (opened by sandbox\launch.py). Persistent playground: it
+rem Runs INSIDE Windows Sandbox (opened by scripts\sandbox\launch.py). Persistent playground: it
 rem stays open and runs each job queued in results\sandbox_job\queue, one after another.
 rem F:\Slipstream is the host folder mapped in, so results land on the host.
 if not "%USERNAME%"=="WDAGUtilityAccount" exit /b 1
@@ -33,7 +33,7 @@ set DIAG=%JOB%\policy.txt
 echo [venv]> "%DIAG%"
 "%PY%" -c "print('venv python ok')" >> "%DIAG%" 2>&1
 if errorlevel 1 (
-  powershell -NoProfile -ExecutionPolicy Bypass -File F:\Slipstream\sandbox\signed_python.ps1 >> "%DIAG%" 2>&1
+  powershell -NoProfile -ExecutionPolicy Bypass -File F:\Slipstream\scripts\sandbox\signed_python.ps1 >> "%DIAG%" 2>&1
   set PY=C:\py\python.exe
 )
 echo [probe]>> "%DIAG%"

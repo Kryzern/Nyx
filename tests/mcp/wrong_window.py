@@ -1,7 +1,9 @@
 """Request for another app than the target window: the brain must switch/open it.
 usage: wrong_window.py haiku|live"""
 import json, subprocess, sys, time
-sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
+from pathlib import Path
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / _d) for _d in ("nyx", "bench", "tests")]
+REPO = Path(__file__).resolve().parents[2]
 import v2_suite as S  # noqa: E402
 import win32gui
 
@@ -10,9 +12,9 @@ rect = S.main_rect()
 task = S.WebForm(); task.setup(rect)
 goal = ("haiku: " if brain == "haiku" else "live: ") + "use the Calculator app to work out 12 times 7 and tell me the result"
 try:
-    cmd = [sys.executable, r"F:\Slipstream\v2_stream.py", "--execute", "--status-stdout", "--hwnd", str(task.hwnd),
+    cmd = [sys.executable, str(REPO / "nyx" / "v2_stream.py"), "--execute", "--status-stdout", "--hwnd", str(task.hwnd),
            "--display", ",".join(map(str, rect)), "--confirm", "auto", "--max-steps", "30", "--timeout", "180", "--goal-stdin"]
-    p = subprocess.Popen(cmd, cwd=r"F:\Slipstream", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    p = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
     for line in p.stdout:
         if line.startswith("@@ready"): break

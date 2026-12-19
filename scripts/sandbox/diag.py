@@ -1,6 +1,7 @@
 """Diagnostics run inside the sandbox playground (v2_suite.py --diag [task] [names])."""
 import sys, time, json, os
-sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
+from pathlib import Path
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / _d) for _d in ("nyx", "bench", "tests")]
 import win32gui
 import v2_suite as v
 

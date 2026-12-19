@@ -4,7 +4,7 @@
   direct    the agent's own model drives: slip_attach -> slip_act ... -> slip_done
 Success = the page's own result title (task.check), independent of what the agent says.
 
-Usage: python tests_mcp/agents_mcp.py [claude|agy] [delegate|direct] [repeats]
+Usage: python tests/mcp/agents_mcp.py [claude|agy] [delegate|direct] [repeats]
 """
 import json
 import os
@@ -14,14 +14,15 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / _d) for _d in ("nyx", "bench", "tests")]
+REPO = Path(__file__).resolve().parents[2]
 import v2_suite as S  # noqa: E402
 
-PY = r"F:\Slipstream\.venv\Scripts\python.exe"
-SERVER = r"F:\Slipstream\slip_mcp.py"
-WORK = Path(r"F:\Slipstream\tests_mcp\work")
+PY = sys.executable
+SERVER = str(REPO / "nyx" / "slip_mcp.py")
+WORK = REPO / "tests" / "mcp" / "work"
 WORK.mkdir(parents=True, exist_ok=True)
-OUT = Path(r"F:\Slipstream\results\mcp_agents.jsonl")
+OUT = REPO / "results" / "mcp_agents.jsonl"
 
 DELEGATE = ("Use the slipstream MCP server. Call slip_run_task exactly once with window={w!r} and this goal, "
             "then report its status and answer. Do not use any other tool.\nGoal: {goal}")

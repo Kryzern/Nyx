@@ -146,7 +146,7 @@ def run_stream(goal: str, hwnd: int, rect, *, max_steps: int = 20, timeout: floa
         if wait > 0:
             time.sleep(wait)
         _LAST_START = time.perf_counter()
-    agent_dir = Path(os.environ.get("SLIP_AGENT_DIR") or ROOT)     # A/B: run another copy of the agent
+    agent_dir = Path(os.environ.get("SLIP_AGENT_DIR") or ROOT / "nyx")     # A/B: run another copy of the agent
     cmd = [sys.executable, str(agent_dir / "v2_stream.py"), "--execute", "--hwnd", str(hwnd),
            "--display", ",".join(map(str, rect)), "--max-steps", str(max_steps), "--timeout", str(timeout),
            "--confirm", confirm, "--no-overlay", "--allow-apps", apps, *(extra or [])]
@@ -313,7 +313,7 @@ class Game2048(ChromeTask):
 
 
 class Game2048To128(Game2048):
-    """2048 until a 128 tile (Run2048.cmd). Needs about 100-150 moves: allow a long run."""
+    """2048 until a 128 tile (scripts\\Run2048.cmd). Needs about 100-150 moves: allow a long run."""
     name = "game-2048-128"
     goal = "Play this 2048 game with the arrow keys until there is a 128 tile on the board."
     max_steps = 120
@@ -1678,7 +1678,7 @@ def main() -> int:
     if args.diag:
         import runpy
         os.environ["DIAG_TASK"] = args.diag
-        runpy.run_path(str(ROOT / "sandbox" / "diag.py"))
+        runpy.run_path(str(ROOT / "scripts" / "sandbox" / "diag.py"))
         return 0
     if args.save_frames:
         os.environ["SLIP_SAVE_FRAMES"] = args.save_frames

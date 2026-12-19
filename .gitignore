@@ -22,13 +22,17 @@ results/
 .huddle.baselines/
 backup_pre_munger_v3/
 baseline_morning/
-tests_mcp/work/
-sandbox/pyboot/
+tests/mcp/work/
+scripts/sandbox/pyboot/
 
 # Rust build output and old copies
-slipstream-hud/target/
-slipstream-hud/target-stage/
-slipstream-hud/orb.old.rs.txt
+bar/target/
+bar/target-stage/
+bar/orb.old.rs.txt
+
+# installer build output
+installer/build/
+dist/
 *.old-*
 
 # old hand-made source backups

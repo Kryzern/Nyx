@@ -6,12 +6,14 @@ import os
 import sys
 import time
 
-sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
+from pathlib import Path
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / _d) for _d in ("nyx", "bench", "tests")]
+REPO = Path(__file__).resolve().parents[2]
 import v2_suite as S  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 
-PY = r"F:\Slipstream\.venv\Scripts\python.exe"
+PY = sys.executable
 
 
 def text_of(res) -> str:
@@ -23,7 +25,7 @@ async def main() -> int:
     task = S.WebForm()
     task.setup(rect)
     try:
-        params = StdioServerParameters(command=PY, args=[r"F:\Slipstream\slip_mcp.py"],
+        params = StdioServerParameters(command=PY, args=[str(REPO / "nyx" / "slip_mcp.py")],
                                        env={**os.environ, "SLIP_MCP_CONFIRM": "auto"})
         async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
             await s.initialize()

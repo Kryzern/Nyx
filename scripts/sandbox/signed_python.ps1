@@ -9,5 +9,5 @@ if (-not (Test-Path "$dir\python.exe")) {
   Expand-Archive $zip $dir -Force
 }
 Set-Content "$dir\python312._pth" "python312.zip`r`n.`r`nF:\Slipstream`r`nimport site" -Encoding ascii
-Copy-Item "F:\Slipstream\sandbox\pyboot\sitecustomize.py" "$dir\sitecustomize.py" -Force
+Copy-Item "F:\Slipstream\scripts\sandbox\pyboot\sitecustomize.py" "$dir\sitecustomize.py" -Force
 (Get-AuthenticodeSignature "$dir\python.exe").Status

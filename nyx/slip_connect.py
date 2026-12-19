@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]   # the repo (code in nyx/)
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe") if (ROOT / ".venv" / "Scripts" / "python.exe").exists() else sys.executable
-SERVER = str(ROOT / "slip_mcp.py")
+SERVER = str(ROOT / "nyx" / "slip_mcp.py")
 ENTRY = {"command": PY, "args": [SERVER]}
 HOME = Path.home()
 

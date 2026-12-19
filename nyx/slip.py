@@ -529,6 +529,10 @@ def gemini_key():
     except win32cred.error as exc:
         if exc.winerror != 1168:  # ERROR_NOT_FOUND
             raise
+        if not (sys.stdin and sys.stdin.isatty()):
+            # Started by the bar (no console): asking would hang, so say what's missing.
+            raise RuntimeError("No Gemini API key. Get a free one at aistudio.google.com/apikey, then run: "
+                               "cmdkey /generic:Slipstream/Gemini /user:gemini /pass:YOUR_KEY")
         return getpass.getpass("Gemini key (hidden): ")
     return entry["CredentialBlob"].decode("utf-16-le")
 

@@ -174,13 +174,15 @@ fn set_clipboard(text: &str) {
 
 fn slipstream_root() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
+        // The folder that holds nyx\v2_stream.py: the install folder, or the repo when
+        // run from bar\target\release.
         for anc in exe.ancestors() {
-            if anc.join("v2_stream.py").exists() {
+            if anc.join("nyx").join("v2_stream.py").exists() {
                 return anc.to_path_buf();
             }
         }
     }
-    PathBuf::from(r"F:\Slipstream")
+    std::env::current_dir().unwrap_or_default()
 }
 
 fn is_skip_class(cls: &str) -> bool {
@@ -324,12 +326,16 @@ impl App {
     }
 
     fn python_exe(&self) -> PathBuf {
-        let p = self.root_dir.join(".venv").join("Scripts").join("python.exe");
-        if p.exists() {
-            p
-        } else {
-            PathBuf::from("python.exe")
+        // A source checkout has .venv; the installer ships its own Python in python\.
+        for p in [
+            self.root_dir.join(".venv").join("Scripts").join("python.exe"),
+            self.root_dir.join("python").join("python.exe"),
+        ] {
+            if p.exists() {
+                return p;
+            }
         }
+        PathBuf::from("python.exe")
     }
 
     fn build_cmd(&self, target: Option<HWND>, voice: bool) -> Command {
@@ -340,7 +346,7 @@ impl App {
         };
         let mut cmd = Command::new(self.python_exe());
         cmd.current_dir(&self.root_dir)
-            .arg(self.root_dir.join("v2_stream.py"))
+            .arg(self.root_dir.join("nyx").join("v2_stream.py"))
             .arg("--execute")
             .arg("--status-stdout")
             .arg("--hwnd")
@@ -582,7 +588,7 @@ impl App {
         let root = self.root_dir.clone();
         std::thread::spawn(move || {
             let mut cmd = Command::new(py);
-            cmd.current_dir(&root).args(["voice.py", "--list-devices"]);
+            cmd.current_dir(&root).args(["nyx\\voice.py", "--list-devices"]);
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
             if let Ok(out) = cmd.output() {

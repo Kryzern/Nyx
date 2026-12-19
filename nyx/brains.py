@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]   # the repo (code in nyx/)
-CONFIG = ROOT / "brains.json"
+CONFIG = Path(__file__).resolve().parent / "brains.json"
 SETTINGS = ROOT / "results" / "settings.json"
 EVENTS = ROOT / "results" / "mcp_events.jsonl"
 WORK = ROOT / "results" / "brain_runs"
@@ -150,7 +150,7 @@ def _cmd(spec: list[str], prompt: str, confirm: str, extra: dict[str, str] | Non
     WORK.mkdir(parents=True, exist_ok=True)
     cfg = WORK / "mcp.json"
     cfg.write_text(json.dumps({"mcpServers": {"slipstream": {
-        "command": sys.executable, "args": [str(ROOT / "slip_mcp.py")],
+        "command": sys.executable, "args": [str(ROOT / "nyx" / "slip_mcp.py")],
         "env": {"SLIP_MCP_CONFIRM": "auto" if confirm == "auto" else "block"}}}}), encoding="utf-8")
     subs = {"{prompt}": prompt, "{mcp_config}": str(cfg), "{python}": sys.executable, "{root}": str(ROOT),
             "{claude_tools}": ",".join(f"mcp__slipstream__{t}" for t in TOOLS),

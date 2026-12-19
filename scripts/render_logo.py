@@ -1,5 +1,5 @@
-"""Renders docs/logo.png: the bar orb from slipstream-hud/src/hud.hlsl (glass + particle ring), in numpy.
-Usage: python tools/render_logo.py docs/logo.png 2048 7.7  (path, size, time)"""
+"""Renders docs/logo.png: the bar orb from bar/src/hud.hlsl (glass + particle ring), in numpy.
+Usage: python scripts/render_logo.py docs/logo.png 2048 7.7  (path, size, time)"""
 import numpy as np, sys
 from PIL import Image
 S = int(sys.argv[2]); T = float(sys.argv[3]); out = sys.argv[1]

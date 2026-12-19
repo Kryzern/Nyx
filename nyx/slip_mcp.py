@@ -446,7 +446,7 @@ async def slip_run_task(goal: str, window: str, max_steps: int = 30, timeout_s: 
     if A.agent is not None and root == A.root:
         _detach()                                  # one driver per window
     rect = _rect_for(root)
-    cmd = [sys.executable, str(ROOT / "v2_stream.py"), "--execute", "--hwnd", str(root),
+    cmd = [sys.executable, str(ROOT / "nyx" / "v2_stream.py"), "--execute", "--hwnd", str(root),
            "--display", ",".join(map(str, rect)), "--max-steps", str(max_steps), "--timeout", str(timeout_s),
            "--confirm", CONFIRM, "--no-overlay", goal]
     t0 = time.perf_counter()

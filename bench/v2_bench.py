@@ -50,7 +50,7 @@ def display_rect() -> tuple[int, int, int, int]:
 def run_agent(goal: str, rect, window: str, sandbox: bool, max_steps: int, arm: str = "ordered_jpeg",
               expect_text: str | None = None) -> dict:
     if arm == "stream":
-        cmd = [PYTHON, str(ROOT / "v2_stream.py"), "--execute", "--window", window,
+        cmd = [PYTHON, str(ROOT / "nyx" / "v2_stream.py"), "--execute", "--window", window,
                "--display", ",".join(map(str, rect)), "--max-steps", str(max_steps), goal]
     else:
         cmd = [PYTHON, str(ROOT / "nyx" / "v2_agent.py"), "--execute", "--high-res", "--arm", arm, "--window", window,

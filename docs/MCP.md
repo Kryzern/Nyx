@@ -1,6 +1,6 @@
 # Slipstream for coding agents (MCP)
 
-`slip_mcp.py` exposes Slipstream to any MCP client: Claude Code, Antigravity CLI (agy), Codex, Cursor.
+`nyx/slip_mcp.py` exposes Nyx to any MCP client: Claude Code, Antigravity CLI (agy), Codex, Cursor.
 
 ## Two ways to use it
 
@@ -28,8 +28,8 @@ Risky steps (send, delete, pay, submit) follow the operator's setting `SLIP_MCP_
 ## Setup
 
 ```
-claude mcp add --scope user slipstream -- F:\Slipstream\.venv\Scripts\python.exe F:\Slipstream\slip_mcp.py
-agy mcp add slipstream F:\Slipstream\.venv\Scripts\python.exe F:\Slipstream\slip_mcp.py
+claude mcp add --scope user nyx -- <repo>\.venv\Scripts\python.exe <repo>\nyx\slip_mcp.py
+agy mcp add nyx <repo>\.venv\Scripts\python.exe <repo>\nyx\slip_mcp.py
 ```
 
 Allow only these tools, not everything:
@@ -48,7 +48,7 @@ Setup:
 | Claude Code, Haiku, effort medium | 2/2, 22.2 s / 22.6 s, $0.008 a run | 2/2, 32.4 s / 38.5 s, $0.0035 + Gemini Live |
 | agy, gemini-4-hydrogen-medium | 2/2, 48.0 s / 33.3 s | 2/2, 25.2 s / 32.2 s |
 
-Rerun: `python tests_mcp/agents_mcp.py claude|agy direct|delegate [repeats]`. Protocol check without a model: `python tests_mcp/smoke_mcp.py`.
+Rerun: `python tests/mcp/agents_mcp.py claude|agy direct|delegate [repeats]`. Protocol check without a model: `python tests/mcp/smoke_mcp.py`.
 
 ## Haiku as a brain in Slipstream's own bar
 
@@ -57,7 +57,7 @@ You can type a request in the bar and have Haiku do it: Claude Code (Haiku, effo
 - **Always:** open `/settings` and set Brain to Haiku. The setting only applies to requests typed in the bar, never to benchmark runs.
 - **What Haiku can use:** attach, act, observe, done and instant. It has no shell, no files and no hand-off back to Live, and input is locked to the target window.
 - **Voice** always uses Gemini Live.
-- **Measured** on the form page through the bar's own path (`tests_mcp/bar_haiku.py`): passed in 22 s, with every step shown in the bar as it happened.
+- **Measured** on the form page through the bar's own path (`tests/mcp/bar_haiku.py`): passed in 22 s, with every step shown in the bar as it happened.
 
 ## Choose the brain: Live, any coding agent, or a combination
 
@@ -67,9 +67,9 @@ Open `/settings` in the bar. The **Brain** row offers:
 - **Haiku / Hydrogen / any other driver:** a coding-agent CLI drives the window itself through the tools above. No Live is involved.
 - **Live + Haiku planner / Live + Hydrogen planner:** Live acts and talks; the planner writes a plan, checks every "done" against the screen, and gives advice when Live is stuck.
 
-A prefix picks for one request: `haiku: ...`, `hydrogen: ...`, `live: ...` (the driver's `prefix` in brains.json).
+A prefix picks for one request: `haiku: ...`, `hydrogen: ...`, `live: ...` (the driver's `prefix` in nyx/brains.json).
 
-**Add your own** in `brains.json`:
+**Add your own** in `nyx/brains.json`:
 - **A driver:** any CLI that can use MCP tools, given its argument list. Placeholders: `{prompt}`, `{mcp_config}`, `{claude_tools}`, `{agy_settings}`.
 - **A planner:** `{"claude_model": "..."}`, or `{"cmd": [..., "{prompt}"]}` for any CLI that prints a reply.
 

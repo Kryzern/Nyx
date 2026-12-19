@@ -77,7 +77,7 @@ def run(scenario: str) -> int:
             time.sleep(0.05)
     threading.Thread(target=watch, daemon=True).start()
     try:
-        cmd = [sys.executable, str(ROOT / "v2_stream.py"), "--execute", "--hwnd", str(task.hwnd),
+        cmd = [sys.executable, str(ROOT / "nyx" / "v2_stream.py"), "--execute", "--hwnd", str(task.hwnd),
                "--display", ",".join(map(str, rect)), "--max-steps", "40", "--timeout", str(timeout),
                "--confirm", "auto", "--no-overlay", "--allow-apps", "", "--voice-script", script]
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

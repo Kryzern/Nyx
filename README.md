@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.1.0 preview" src="https://img.shields.io/badge/version-0.1.0%20preview-8b93a7?style=flat-square">
+  <a href="https://github.com/Kryzern/Nyx/releases/latest"><img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-8b93a7?style=flat-square"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/windows-10%20%7C%2011-8b93a7?style=flat-square">
   <img alt="Gemini Live" src="https://img.shields.io/badge/brain-Gemini%20Live-8b93a7?style=flat-square">
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8b93a7?style=flat-square">
@@ -60,27 +60,30 @@ Nyx streams your screen and your voice to Gemini Live, which hears you, sees wha
 
 ## Install
 
-Nyx is a preview, so for now it runs from source. You'll need Windows 10 or 11, Python 3.12, Rust (for the bar) and a [Gemini API key](https://aistudio.google.com/apikey).
+1. Download **`Nyx-0.2.0-x64-setup.exe`** from [Releases](https://github.com/Kryzern/Nyx/releases/latest) and run it. It installs just for you, no admin prompt, and brings its own Python, so there's nothing else to set up.
+2. Paste your [Gemini API key](https://aistudio.google.com/apikey) when it asks. It goes into Windows Credential Manager, never a file.
+3. Press <kbd>Ctrl</kbd> + <kbd>Space</kbd>.
 
 **The Gemini key is free, and with Nyx it's effectively unlimited: Nyx keeps itself under 65k tokens a minute, so it stays inside the free tier.** This was pretty insane to me, but yes, it's true!
+
+You'll need Windows 10 or 11. Uninstall from **Settings > Apps**, which also removes your local run logs.
+
+<details>
+<summary>Running from source</summary>
+
+You'll need Python 3.12 and Rust.
 
 ```powershell
 git clone https://github.com/Kryzern/Nyx.git
 cd Nyx
 py -3.12 -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
-cargo build --release --manifest-path slipstream-hud\Cargo.toml
+cargo build --release --manifest-path bar\Cargo.toml
+cmdkey /generic:Slipstream/Gemini /user:gemini /pass:your-key    # or: setx GEMINI_API_KEY "your-key"
+scripts\Nyx.cmd
 ```
 
-Then give Nyx your key, either as an environment variable or in Windows Credential Manager (it never goes in a file):
-
-```powershell
-setx GEMINI_API_KEY "your-key"
-# or
-cmdkey /generic:Slipstream/Gemini /user:gemini /pass:your-key
-```
-
-Start the bar with `SlipstreamBar.cmd`.
+</details>
 
 **Your first result:** open Calculator, press <kbd>Ctrl</kbd> + <kbd>Space</kbd> and type *work out 15% of 80*. Calculator should show **12** a few seconds later, and the bar says what it did.
 
@@ -159,14 +162,17 @@ To be fair about these:
 - Gemini Live varies run to run, so single runs are noisy. Times are from the request to done, model included, and the model is most of it.
 - Robot checks count as failures here, because Nyx stops at them on purpose.
 
-Rerun any of it with `.\.venv\Scripts\python bench\v2_suite.py --only web-form,calc-add --repeats 3`. [EVALUATION.md](EVALUATION.md) has the longer history.
+Rerun any of it with `.\.venv\Scripts\python bench\v2_suite.py --only web-form,calc-add --repeats 3`. [docs/EVALUATION.md](docs/EVALUATION.md) has the longer history.
 
 ## Use it from other agents (MCP)
 
-`slip_mcp.py` makes Nyx the hands of any MCP client. The client can delegate a whole task to Nyx, or drive step by step with its own model, through the same window lock, accessibility names and safety rules.
+`nyx\slip_mcp.py` makes Nyx the hands of any MCP client. The client can delegate a whole task to Nyx, or drive step by step with its own model, through the same window lock, accessibility names and safety rules.
 
 ```powershell
-claude mcp add --scope user nyx -- <path>\.venv\Scripts\python.exe <path>\slip_mcp.py
+# installed:
+claude mcp add --scope user nyx -- "$env:LOCALAPPDATA\Programs\Nyx\python\python.exe" "$env:LOCALAPPDATA\Programs\Nyx\nyx\slip_mcp.py"
+# from source:
+claude mcp add --scope user nyx -- <repo>\.venv\Scripts\python.exe <repo>\nyx\slip_mcp.py
 ```
 
 | Tool | What it does |
@@ -179,7 +185,7 @@ claude mcp add --scope user nyx -- <path>\.venv\Scripts\python.exe <path>\slip_m
 | `slip_instant` | Millisecond shortcuts, no model |
 | `slip_done` | Finish, with a quick check of the screen |
 
-Risky steps follow your setting (`SLIP_MCP_CONFIRM`), never the calling model's. It defaults to refusing them. More in [MCP.md](MCP.md).
+Risky steps follow your setting (`SLIP_MCP_CONFIRM`), never the calling model's. It defaults to refusing them. More in [docs/MCP.md](docs/MCP.md).
 
 ## Brains
 
@@ -187,10 +193,10 @@ Risky steps follow your setting (`SLIP_MCP_CONFIRM`), never the calling model's.
 |---|---|---|
 | **Gemini Live** (`gemini-4-live`) | default | Hears, sees the screen as video, talks back. Always the voice. |
 | **Claude Haiku** | `haiku:` or `/settings` | Through Claude Code, with only Nyx's tools and no shell |
-| **DeepSeek** | `deepseek:` | Any OpenAI-compatible endpoint works, see `brains.json` |
+| **DeepSeek** | `deepseek:` | Any OpenAI-compatible endpoint works, see `nyx/brains.json` |
 | **Gemini Hydrogen** | `hydrogen:` | Through agy |
 
-Add your own in `brains.json`.
+Add your own in `nyx/brains.json`.
 
 ## How it works
 
@@ -209,28 +215,28 @@ Every run is also saved on your PC in `results\runs`: the frames the model saw, 
 ## Building from source
 
 ```powershell
-cd tests
-..\.venv\Scripts\python -m unittest test_voice test_v2_live_adapter test_v2_stream test_v2_executor test_v2_agent test_v2_runtime
-cargo build --release --manifest-path slipstream-hud\Cargo.toml
+cargo build --release --manifest-path bar\Cargo.toml                 # the bar
+powershell -ExecutionPolicy Bypass -File installer\build.ps1         # the installer, into dist\ (needs uv and Inno Setup 6)
+cd tests; ..\.venv\Scripts\python -m unittest test_voice test_v2_live_adapter test_v2_stream test_v2_executor test_v2_agent test_v2_runtime
 ```
 
 | Folder | What's in it |
 |---|---|
 | `nyx/` | The agent: Live session, actions, accessibility, safety, voice, MCP server, brains |
-| `slipstream-hud/` | The bar (Rust, Direct3D) |
+| `bar/` | The bar (Rust, Direct3D) |
 | `bench/` | The task suite and benchmarks |
-| `tests/`, `tests_mcp/` | Unit tests, and MCP client tests |
-| `sandbox/` | Runs the suite inside Windows Sandbox so your PC stays usable |
-| `tools/vdd/` | A virtual monitor for running tests off your own screen |
-| `docs/` | Development notes |
+| `tests/` | Unit tests, and MCP client tests in `tests/mcp` |
+| `installer/` | Builds the installer: its own Python, the bar and the agent in one setup |
+| `scripts/` | Launchers, Windows Sandbox test runs, a virtual monitor for tests, the logo renderer |
+| `docs/` | MCP, evaluation history, development notes |
 
-`v2_stream.py`, `voice.py` and `slip_mcp.py` at the top are small launchers for the bar and MCP clients, the code itself is in `nyx/`. `tests/test_slip.py` moves the real mouse, so it's left out above: don't run it while you're using the PC.
+`tests/test_slip.py` moves the real mouse, so it's left out above: don't run it while you're using the PC.
 
 ## Status
 
 Nyx is a preview. Things I know about:
 
-- Windows only, and from source only. An installer comes next.
+- Windows only.
 - Chess and other long games still drift.
 - In apps with no readable labels (Blender, games), Nyx moves your real pointer into the window before pressing keys, because those apps send shortcuts to whatever is under it.
 - The bar goes ahead with sends and deletes without asking (see [Safety](#safety)).

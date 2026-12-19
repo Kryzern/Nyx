@@ -82,7 +82,7 @@ def run(goal: str, window: int, *, confirm: str = "block",
     WORK.mkdir(parents=True, exist_ok=True)
     cfg = WORK / "mcp.json"
     cfg.write_text(json.dumps({"mcpServers": {"slipstream": {
-        "command": sys.executable, "args": [str(ROOT / "slip_mcp.py")],
+        "command": sys.executable, "args": [str(ROOT / "nyx" / "slip_mcp.py")],
         "env": {"SLIP_MCP_CONFIRM": "auto" if confirm == "auto" else "block"}}}}), encoding="utf-8")
     prompt = PROMPT.format(goal=goal, window=window) + (("\n" + context.strip()) if context else "")
     if sandbox:
