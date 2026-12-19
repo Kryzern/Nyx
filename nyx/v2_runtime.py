@@ -784,6 +784,11 @@ class DisplayDesk:
                     err = self._virtual_mouse(op, x, y)
                     if err:
                         return {"error": err}
+                    try:
+                        from input_trace import mark
+                        mark(op, x, y)
+                    except Exception:
+                        pass
                 else:
                     events = _mouse_events(op, x, y)
                     if sender(events) != len(events):
@@ -805,6 +810,11 @@ class DisplayDesk:
                     events = _drag_events(x1, y1, x2, y2)
                     if sender(events) != len(events):
                         return {"error": "Windows rejected SendInput"}
+                try:
+                    from input_trace import mark
+                    mark("drag", x1, y1, x2=x2, y2=y2)
+                except Exception:
+                    pass
                 self.sent.append(("dragpx", x1, y1, x2, y2))
             elif op == "scroll":
                 if len(parts) != 2:
@@ -1058,6 +1068,11 @@ def _to_virtual_abs(x: int, y: int) -> tuple[int, int]:
 
 def _mouse_events(op: str, x: int, y: int) -> list[tuple[int, int, int]]:
     """(dx, dy, flags) absolute virtual-desktop mouse events for one op."""
+    try:
+        from input_trace import mark
+        mark(op, x, y)
+    except Exception:
+        pass
     dx, dy = _to_virtual_abs(x, y)
     move = 0x0001 | 0x8000 | 0x4000          # MOVE | ABSOLUTE | VIRTUALDESK
     events = [(dx, dy, move)]

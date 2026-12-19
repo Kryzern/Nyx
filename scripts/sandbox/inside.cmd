@@ -58,7 +58,11 @@ set NAME=%~n1
 move /y "%~1" "%QUEUE%\%NAME%.running" >nul
 echo running %NAME% %SUITE_ARGS%> "%JOB%\status.txt"
 cd /d %REPO%
-"%PY%" bench\v2_suite.py %SUITE_ARGS% > "%QUEUE%\%NAME%.log" 2>&1
+if "%SUITE_ARGS:~0,3%"=="py:" (
+  "%PY%" %SUITE_ARGS:~3% > "%QUEUE%\%NAME%.log" 2>&1
+) else (
+  "%PY%" bench\v2_suite.py %SUITE_ARGS% > "%QUEUE%\%NAME%.log" 2>&1
+)
 del /q "%QUEUE%\%NAME%.running"
 echo done> "%QUEUE%\%NAME%.done"
 echo ready> "%JOB%\status.txt"

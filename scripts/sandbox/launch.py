@@ -62,6 +62,8 @@ def put_on_second_monitor() -> bool:
     import win32gui
     mons = [win32api.GetMonitorInfo(h[0]) for h in win32api.EnumDisplayMonitors()]
     other = next((m for m in mons if not m["Flags"] & 1), None)
+    if os.environ.get("SLIP_SANDBOX_RECT"):             # e.g. the virtual 4K display, for filming
+        other = {"Monitor": tuple(int(v) for v in os.environ["SLIP_SANDBOX_RECT"].split(","))}
     if other is None:
         return False
     found = []

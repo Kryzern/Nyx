@@ -144,6 +144,7 @@ def _drain(hwnd: int, timeout_ms: int = 1500) -> None:
 
 
 def type_text(root: int, text: str) -> int:
+    _trace("type", text=text[:200])
     """Characters as WM_CHAR to the key target; line breaks as real Enter presses."""
     target = key_target(root)
     n = 0
@@ -285,6 +286,7 @@ def _xy(hwnd: int, point: tuple[int, int]) -> int:
 
 
 def click(root: int, point: tuple[int, int], *, button: str = "left", double: bool = False) -> None:
+    _trace("double" if double else ("right" if button == "right" else "click"), *point)
     h = mouse_target(root, point)
     lp = _xy(h, point)
     down, up, mask = (WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON) if button == "right" else (
@@ -300,6 +302,7 @@ def click(root: int, point: tuple[int, int], *, button: str = "left", double: bo
 
 def move(root: int, point: tuple[int, int]) -> None:
     """Hover: a posted mouse move (menus and tooltips that open on hover)."""
+    _trace("move", *point)
     h = mouse_target(root, point)
     _post(h, WM_MOUSEMOVE, 0, _xy(h, point))
 
@@ -308,6 +311,7 @@ def drag(root: int, path: Sequence[tuple[int, int]], *, step_s: float = 0.008) -
     """Button down at the first point, moves with the button held, up at the last point."""
     if not path:
         return
+    _trace("drag", *path[0], x2=path[-1][0], y2=path[-1][1])
     h = mouse_target(root, path[0])
     _post(h, WM_MOUSEMOVE, 0, _xy(h, path[0]))
     _post(h, WM_LBUTTONDOWN, MK_LBUTTON, _xy(h, path[0]))
@@ -320,6 +324,7 @@ def drag(root: int, path: Sequence[tuple[int, int]], *, step_s: float = 0.008) -
 
 def wheel(root: int, point: tuple[int, int], notches: int) -> None:
     """notches > 0 scrolls up, < 0 down (Windows convention). Screen coords in lParam."""
+    _trace("scroll", *point, notches=notches)
     h = mouse_target(root, point)
     delta = (notches * 120) & 0xFFFF
     _post(h, WM_MOUSEWHEEL, delta << 16, ((point[1] & 0xFFFF) << 16) | (point[0] & 0xFFFF))
@@ -327,6 +332,14 @@ def wheel(root: int, point: tuple[int, int], notches: int) -> None:
 
 
 _tls = threading.local()
+
+
+def _trace(kind, x=None, y=None, **kw):
+    try:
+        from input_trace import mark
+        mark(kind, x, y, **kw)
+    except Exception:
+        pass
 
 
 def _auto():

@@ -52,6 +52,12 @@ def chrome_geometry(rect) -> list[str]:
     """Test window position and size, fitted to the screen (a sandbox on a portrait
     1080-wide monitor has no room for the usual 1500x1150)."""
     sw, sh = rect[2] - rect[0], rect[3] - rect[1]
+    if os.environ.get("SLIP_CHROME_SIZE"):              # filming: a big window on a 4K screen, e.g. 2700x1700
+        fw, fh = (int(v) for v in os.environ["SLIP_CHROME_SIZE"].lower().split("x"))
+        fw, fh = min(fw, sw), min(fh, sh)
+        k = float(os.environ.get("SLIP_CHROME_SCALE") or 1)  # Chrome reads these in its own scaled units
+        x, y = rect[0] + (sw - fw) // 2, rect[1] + (sh - fh) // 2
+        return [f"--window-position={int(x / k)},{int(y / k)}", f"--window-size={int(fw / k)},{int(fh / k)}"]
     w = min(1500, sw - 40)
     # Portrait screens (the sandbox on monitor 2): use the height. Live (Krillion): at 1150 px
     # the answer box kept scrolling out of view and the model scrolled around blind.
@@ -66,6 +72,11 @@ CHROME_PAINT_FLAGS = ["--disable-features=CalculateNativeWinOcclusion", "--disab
                       # A fresh Chrome (sandbox) builds its accessibility tree lazily: buttons were
                       # missing and clicks failed as "unavailable". Build it from the start.
                       "--force-renderer-accessibility"]
+if os.environ.get("SLIP_CHROME_SCALE"):                 # filming: sharp, large text on a 4K screen
+    CHROME_PAINT_FLAGS = CHROME_PAINT_FLAGS + [f"--force-device-scale-factor={os.environ['SLIP_CHROME_SCALE']}"]
+if os.environ.get("SLIP_CHROME_LANG"):                  # filming: pages in one language whatever the IP says
+    CHROME_PAINT_FLAGS = CHROME_PAINT_FLAGS + [f"--lang={os.environ['SLIP_CHROME_LANG']}",
+                                               f"--accept-lang={os.environ['SLIP_CHROME_LANG']}"]
 
 
 def calc_spot(rect) -> tuple[int, int]:
@@ -352,6 +363,23 @@ class Excalidraw(ChromeTask):
                 if msg.get("id") == 1:
                     return msg.get("result", {})
 
+    def _grant_clipboard(self) -> None:
+        """12-19: a fresh profile (the sandbox's) asks before a page may read the clipboard, so
+        Excalidraw dropped every text paste while pictures went in. The host's test profile
+        said yes long ago. A person would click Allow once; grant it the same way here."""
+        import urllib.request
+        from websockets.sync.client import connect
+        try:
+            ver = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/version", timeout=3).read())
+            with connect(ver["webSocketDebuggerUrl"], open_timeout=5) as ws:
+                ws.send(json.dumps({"id": 1, "method": "Browser.grantPermissions", "params": {
+                    "origin": "https://excalidraw.com",
+                    "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]}}))
+                while json.loads(ws.recv(timeout=5)).get("id") != 1:
+                    pass
+        except Exception:
+            pass
+
     def _eval(self, expr: str):
         res = self._cdp("Runtime.evaluate", {"expression": expr, "returnByValue": True})
         return res.get("result", {}).get("value")
@@ -389,6 +417,7 @@ class Excalidraw(ChromeTask):
         time.sleep(1.0)
         self._cdp("Storage.clearDataForOrigin", {"origin": "https://excalidraw.com",
                                                  "storageTypes": "local_storage,indexeddb"}, match="about:blank")
+        self._grant_clipboard()
         self._cdp("Page.navigate", {"url": self.url}, match="about:blank")
         time.sleep(4.0)
         ensure_foreground(self.hwnd)                              # start active, on top, never grey
@@ -838,6 +867,9 @@ class YouTubeReal(ChromeTask):
         g = chrome_geometry(rect)
         x, y = (int(v) for v in g[0].split("=")[1].split(","))
         w, h = (int(v) for v in g[1].split("=")[1].split(","))
+        if os.environ.get("SLIP_CHROME_SIZE"):           # filming: geometry is in Chrome's scaled units
+            k = float(os.environ.get("SLIP_CHROME_SCALE") or 1)
+            x, y, w, h = int(x * k), int(y * k), int(w * k), int(h * k)
         win32gui.ShowWindow(self.hwnd, win32con.SW_RESTORE)
         win32gui.MoveWindow(self.hwnd, x, y, w, h, True)
         from v2_runtime import ensure_foreground

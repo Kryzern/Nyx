@@ -2030,10 +2030,31 @@ def _free_spot(rect: tuple[int, int, int, int], root: int | None = None) -> tupl
             w, hh = rc.right - rc.left, rc.bottom - rc.top
             if 0 < w < (r - l) * 0.8 and 0 < hh < (b - t) * 0.8:
                 boxes.append((rc.left - 10, rc.top - 10, rc.right + 10, rc.bottom + 10))
+        free = []
         for fx, fy in ((0.5, 0.55), (0.3, 0.7), (0.7, 0.7), (0.3, 0.4), (0.7, 0.4), (0.5, 0.85), (0.2, 0.55), (0.8, 0.55)):
             pt = (int(l + (r - l) * fx), int(t + (b - t) * fy))
             if not any(x0 <= pt[0] < x1 and y0 <= pt[1] < y1 for x0, y0, x1, y1 in boxes):
+                free.append(pt)
+        if not free:
+            return None
+        if os.environ.get("SLIP_PASTE_INKFREE", "1") == "0":
+            return free[0]
+        # 12-19 (4K filming): the middle of an empty Excalidraw is its welcome screen: text
+        # that is no control, so the spot landed on it and the board dropped every paste.
+        # Prefer a spot with nothing drawn around it.
+        import mss
+        import numpy as np
+        with mss.mss() as m:
+            img = np.asarray(m.grab({"left": l, "top": t, "width": r - l, "height": b - t}))[::4, ::4, :3]
+        g = img.astype(np.int16).mean(axis=2)
+        vals, counts = np.unique((g // 8).astype(np.int32), return_counts=True)
+        ink = np.abs(g - (int(vals[counts.argmax()]) * 8 + 4)) > 28
+        rw, rh = (r - l) // 4 // 10, (b - t) // 4 // 10
+        for pt in free:
+            cx, cy = (pt[0] - l) // 4, (pt[1] - t) // 4
+            if ink[max(0, cy - rh):cy + rh, max(0, cx - rw):cx + rw].mean() < 0.002:
                 return pt
+        return free[0]
     except Exception:
         pass
     return None
@@ -2988,7 +3009,13 @@ class StreamAgent:
                 await asyncio.to_thread(bg_input.move, self.root, spot)
                 if os.environ.get("SLIP_PASTE_SPOT", "1") != "0" and not getattr(self.desk, "background", False):
                     from v2_runtime import _mouse_events, _send_input
-                    await asyncio.to_thread(_send_input, _mouse_events("movepx", *spot))
+                    # 12-19 (4K filming): at 2x zoom the welcome menu filled the board and the
+                    # keyboard focus sat on its "Sign up" item; Excalidraw dropped every paste.
+                    # Click the free spot (no control under it) so the canvas has focus.
+                    op = "clickpx" if os.environ.get("SLIP_PASTE_CLICK", "1") != "0" else "movepx"
+                    await asyncio.to_thread(_send_input, _mouse_events(op, *spot))
+                    if op == "clickpx":
+                        await asyncio.sleep(0.15)
                     ptr = getattr(self.desk, "_pointer", None)
                     if ptr is not None and hasattr(ptr, "position"):
                         ptr.position = spot
@@ -3013,11 +3040,23 @@ class StreamAgent:
                 # user's own edits. Remember it only if the screen changed.
                 try:
                     import numpy as np
-                    post = await asyncio.to_thread(self._paste_thumb)
-                    landed = post.shape != pre_thumb.shape or float(
-                        (np.abs(post.astype(np.int16) - pre_thumb.astype(np.int16)) > 12).mean()) > 0.005
+                    # 12-19 (4K sandbox and the user's 18:17 run): the board reads the clipboard and
+                    # draws a moment later; one look at 0.3 s said "nothing changed", the model
+                    # pasted 9 times and the copies piled up. Keep looking for up to 2.5 s.
+                    tries = 10 if os.environ.get("SLIP_PASTE_WAIT", "1") != "0" else 1
+                    for i in range(tries):
+                        post = await asyncio.to_thread(self._paste_thumb)
+                        landed = post.shape != pre_thumb.shape or float(
+                            (np.abs(post.astype(np.int16) - pre_thumb.astype(np.int16)) > 12).mean()) > 0.005
+                        if landed or i == tries - 1:
+                            break
+                        await asyncio.sleep(0.25)
                 except Exception:
                     landed = True
+            if landed and os.environ.get("SLIP_PASTE_WAIT", "1") != "0" and result.get("status") == "no_evidence":
+                # The act's own check ran before the board drew it: the paste is there.
+                result = {**result, "status": "advanced", "ok": True}
+                result.pop("reason", None)
             if landed:
                 await asyncio.to_thread(self._paste_remember)
             else:
