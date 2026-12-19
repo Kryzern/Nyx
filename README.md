@@ -1,338 +1,234 @@
-# Slipstream
+<p align="center">
+  <img src="docs/logo.svg" width="120" alt="Nyx logo">
+</p>
 
-## V2 quick start
+<h1 align="center">Nyx</h1>
 
-Open the target app, then run `StartV2.cmd`. Select the display and enter
-part of the window title. Check the matched title before choosing P (preview)
-or E (execute). Gemini 4 Live receives the **whole selected display** in both
-modes. Keep private windows off that display. This launcher runs one typed
-goal with ordered high-resolution frames. `Start.cmd` still launches V1.
+<p align="center">
+  <b>Talk to your PC. It watches the screen and does it.</b><br>
+  Press <kbd>F8</kbd>, say "add up this invoice in Calculator" or "fill this in from my résumé", and watch it happen :)
+</p>
 
-F12 interrupts V2 even if another monitor has focus. Physical input on the
-agent display also interrupts. Already committed input is not undone.
-For deliberate repeated clicks, request one batch of at most four actions.
-The agent rejects identical consecutive batches and can stop as `stalled`.
+<p align="center">
+  <img alt="Version 0.1.0 preview" src="https://img.shields.io/badge/version-0.1.0%20preview-8b93a7?style=flat-square">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/windows-10%20%7C%2011-8b93a7?style=flat-square">
+  <img alt="Gemini Live" src="https://img.shields.io/badge/brain-Gemini%20Live-8b93a7?style=flat-square">
+  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8b93a7?style=flat-square">
+</p>
 
-The optional expected output is an exact, case-sensitive UI Automation
-Text label (also `--expect-text` in `nyx/v2_agent.py` and `v2_stream.py`).
-For example, if an app exposes `Display is 42`, enter that whole label.
-`done` verifies that label, not how it got there. A pre-existing label
-can match; it cannot prove a file was saved or a drawing is correct.
-Without independent text evidence, the outcome is `unverified`. Inspect
-the result before trying again. The continuous video driver remains
-experimental; its performance has not been established by offline tests.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#using-it">Using it</a> ·
+  <a href="#safety">Safety</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#use-it-from-other-agents-mcp">MCP</a> ·
+  <a href="#building-from-source">Building</a>
+</p>
 
-Windows x64 prototype. Run `Start.cmd` and choose P first. Live checks GEMINI_API_KEY,
-then GOOGLE_API_KEY, then Windows Credential Manager (Windows Credentials >
-Generic Credentials > Slipstream/Gemini), then prompts privately.
-Try "Open Calculator". Preview prints proposals but never injects input. Restart
-and choose E to execute. Hold F12 to terminate, including during model calls.
-Type a message and press Enter. `/quit` exits. The launcher uses `live --chat`
-with no microphone or speaker playback. Omit `--chat` for voice mode.
-With screen sharing enabled each typed request includes a new full-resolution
-JPEG and the instruction in one ordered Live turn, in addition to background
-video. This consumes additional image tokens. `--no-screen` remains text-only.
-In typed Gemini 4 Live execution, eligible clicks and scrolls now get a silent
-tool acknowledgement followed by an ordered fresh image after the turn ends
-and at least 80 ms have elapsed. Up to six such follow-ups per typed request
-can add image tokens. For the old background-video-only feedback path use
-`nyx/slip.py live --chat --execute --standard-feedback`. Preview, voice, hover,
-other models and no-screen operation do not use the fast path.
+<table>
+  <tr>
+    <td><img src="docs/blender.jpg" alt="Blender after Nyx deleted the default cube and added a monkey head"></td>
+    <td><img src="docs/excalidraw.jpg" alt="A transformer flowchart Nyx made in Excalidraw from one sentence"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>"Delete the cube and add a monkey head." Two actions, about 10 s.</sub></td>
+    <td align="center"><sub>"Make a flow chart explaining how a transformer works." One action, 7.6 s.</sub></td>
+  </tr>
+</table>
 
-## Model policy and audit
+## Why I built it
 
-The only allowed cloud model by default is `gemini-4-live`. `--model` cannot
-override this rule. Only the separate `bench/mergebench.py --hydrogen` experiment
-can request `gemini-4-hydrogen`, and only if `SLIPSTREAM_ALLOW_HYDROGEN=1`
-is also set. No fallback. Local mode still allows arbitrary loopback models.
+I wanted a Jarvis for Windows: something I can just talk to while I keep working, that looks at what's on my screen and does the boring part. The agents that do this well are mostly Mac-first, or locked to one company's subscription, and most of them drive your real mouse, so you have to sit there and watch.
 
-`results/model-audit.jsonl` records UTC timestamps, model, provider, purpose,
-session ID and event for blocked requests, connections, Live sends, generation
-attempts and loopback requests. No message bodies, desktop images, audio,
-tool arguments, keys or responses go into this log. A send event is an SDK
-attempt, not a billing receipt. Audio produces one entry per chunk. Log writes
-must succeed before sending. This covers Slipstream, not other clients using
-the same Google project. Existing console and benchmark output are separate.
+Nyx streams your screen and your voice to Gemini Live, which hears you, sees what's happening and acts through Windows itself: buttons, fields and menus are pressed by name through UI Automation, and clicks go through a virtual cursor of its own, so your mouse stays yours. It talks back while it works, and it checks the screen before it says it's done.
 
-```powershell
-Get-Content .\results\model-audit.jsonl -Tail 10 | ConvertFrom-Json | Format-Table utc,provider,model,purpose,event
-```
+## What it does
 
-## Continuous pen input
+- **Hears and sees at the same time.** One live session gets your voice and a video of your screen, so "this", "that tab" and "the one on the left" just work. You can talk over it, and add to a request while it's running.
+- **Leaves your mouse alone.** Clicks go through a black virtual cursor that Nyx draws itself. You can keep typing in another window while it works in its own.
+- **Uses apps the way they're built.** Buttons, fields, dropdowns, checkboxes and tabs are read and pressed by name through Windows accessibility, not guessed from pixels. Dropdown picks are confirmed, typing is checked against the field that really has the cursor, and copies are checked on the clipboard.
+- **Handles apps with no labels too.** Blender, games and canvases expose nothing to Windows, so for those Nyx reads the screen with Windows' own OCR (about 70 ms), presses keys where the app expects them, and checks the result by sight.
+- **Draws diagrams and charts properly.** Ask for a flowchart or a bar chart and it lays it out in code and pastes it as real, editable shapes in Excalidraw or draw.io, or as a picture anywhere else. No wobbly hand-drawn lines.
+- **Checks before it says done.** Games, targets ("get to 128") and apps it can't read get a final look at the screen before the answer is shown. Answers that contradict themselves (naming the pricier shop as cheaper), or leave out the gap you asked for ("and by how much?"), are sent back once.
+- **Instant commands.** "New tab", "go back", "reload", "zoom in", "scroll to the top", "undo", "copy" run in milliseconds with no model call at all.
+- **Swappable brains.** Gemini Live is the default and stays the voice. You can hand the driving to Claude Haiku (through Claude Code), DeepSeek, or any OpenAI-compatible model.
+- **An MCP server.** Claude Code, Codex, Cursor or agy can use Nyx as their hands on Windows, with the same safety rules.
+- **Every run is recorded locally**, frame by frame, with a viewer, so when something goes wrong you can see exactly what it saw.
 
-Use a blank drawing surface with a contrasting freehand brush selected.
-In execution mode try "Focus Paint and draw a round smiley face with two
-oval eyes and a curved smile in the center of the blank canvas."
-The controller uses Windows synthetic pen contact, not pasted shapes,
-app-specific drawing commands or posted clicks. Apps must support pen
-input. F12, a changed foreground window or a superseding typed instruction
-interrupts the stroke. Already drawn pixels are not rolled back.
+## Install
 
-`stroke X Y X Y ...` draws a connected polyline, `curve` takes three or four
-Bezier points, `circle X Y R` uses a radius in thousandths of the shorter
-display dimension, and `ellipse X Y RX RY` uses axis-relative radii.
-Coordinates are normalized across the primary display (0-1000 per axis).
-For each path Slipstream checks for changed pixels within four pixels of
-at least 75% of the centerline. Insufficient change pauses the batch. This
-can reject retracing, low contrast tools and delayed rendering. It does not
-recognize the intended subject. `drag X1 Y1 X2 Y2` is a separate single
-pen gesture; it requires visual confirmation of the destination instead.
-
-## Blender
-
-`open blender` focuses an existing Blender instance or launches a standard
-Program Files installation. Use one Blender window, English Layout workspace,
-Object Mode, viewport overlays on, and the default F3 operator search. For a
-direct test in typed chat with Blender already open, enter `/addmesh Torus`.
-It focuses Blender and runs locally; Live background video remains enabled.
-This adds at the 3D cursor and does not remove anything. Preview never sends keys.
-
-The `addmesh Torus` tool moves the virtual pointer over the viewport, checks
-the search popup, types real letter keys, and checks the first mesh result
-and active object label using Windows OCR. A missing verification pauses
-automation; inspect the scene before retrying because Enter may already have
-run. Object names are visual evidence, not a geometry or topology check.
-The standard-layout test on Blender 5.2.2 verified a torus and a cone in a
-separate factory-startup instance. The full cube deletion sequence was not run.
-
-## Known navigation paths
-
-For read-only navigation across 2-4 successive pages in one window, give the
-exact ordered button names. Gemini can propose a single route instead of
-waiting for another image after every step. Alternatively, in typed mode:
-
-```text
-/via Projects > Reports > Summary
-```
-
-This example requires buttons with those actual accessible names. `/via`
-bypasses model planning but not the Live connection or background video.
-Use only when the labels are known in advance. A route requires the next
-button to be absent before each click, then the previous button to disappear
-and the new one to appear within a 1.2 s polling budget. Persistent navigation
-bars, links and menus that open separate windows are not supported. An error
-can mean earlier steps ran; check the dispatch count and actual window.
-The last press is not itself proof the destination loaded. The controller
-checks button identity, not the business effect of a label.
-
-`bench/pathbench.py smoke --check` opens a private native test window and exercises
-successful, missing, duplicate and stale controls without Gemini.
-`bench/pathbench.py demo --direct --count 6` tests explicit routes locally.
-`bench/pathbench.py paired --seed 893215 --count 6` compares Gemini 4 Live decisions
-on the same screens, alternating protocol order. Use new log names each time.
-
-Execution uses an animated, click-through virtual pointer. Movement, clicks
-and scrolling use window messages, except single clicks on supported Windows
-CoreWindow buttons use UI Automation Invoke. Neither repositions the Windows
-pointer. Move the virtual pointer over a pane before scrolling.
-Some apps require physical input and may ignore messages. There is no automatic
-physical mouse fallback. Keyboard input and foreground focus are still shared.
-The silent cursor glides for up to 440 ms with a tapered cyan streak. Clicks
-dispatch independently of the animation; continuous bursts can skip visual stops.
-Use `open display` or `open advanced-display` for Windows Display Settings.
-`monitor` and `hdr` query active displays' Windows model names and hardware IDs
-without opening a window. HDR flags require Advanced Color Info 2 support.
-`key win+i` launches Settings directly. Ctrl+C exits Live chat.
-
-Live sends typed messages (microphone audio in voice mode), primary screen JPEGs
-(about 1 Hz), and action results including the foreground title, requested display
-details and inspected window text to Google. Preview sends these too.
-Use `live --chat --no-screen` to omit images, not titles. Check your project's quota
-and billing; no free usage guarantee. Actions and transcripts print locally.
-Test on a clean desktop without sensitive data. Execution is real, not sandboxed:
-instructions to avoid dangerous actions are not enforcement. F12 cannot undo input.
-The active window can change between observing and dispatching. Stop and restart
-if the session disconnects or the monitor configuration changes.
-
-From PowerShell in F:\Slipstream:
+Nyx is a preview, so for now it runs from source. You'll need Windows 10 or 11, Python 3.12, Rust (for the bar) and a [Gemini API key](https://aistudio.google.com/apikey).
 
 ```powershell
-.\.venv\Scripts\python.exe nyx/slip.py live --no-screen
-.\.venv\Scripts\python.exe nyx/slip.py bench
-.\.venv\Scripts\python.exe -m unittest
-.\.venv\Scripts\python.exe nyx/slip.py local --model YOUR_MODEL --port 8080 --task "Open calculator"
-.\.venv\Scripts\python.exe nyx/slip.py stdio
+git clone https://github.com/Kryzern/Nyx.git
+cd Nyx
+py -3.12 -m venv .venv
+.\.venv\Scripts\pip install -r requirements.txt
+cargo build --release --manifest-path slipstream-hud\Cargo.toml
 ```
 
-Append `--execute` for real input. Local mode uses a separately running
-OpenAI-compatible `/v1/chat/completions` server on 127.0.0.1. It needs a model
-that produces JSON and understands images (or use `--text-only` for title-only
-context). Preview runs one step. Execution runs up to 12 model calls.
-
-For other apps spawn `stdio` once and send one JSON object per line. Read one
-JSON line from stdout per request. Diagnostics go to stderr. No listening port.
-
-```jsonl
-{"help":true}
-{"observe":true}
-{"actions":["open notepad"]}
-{"actions":["type Hello from Slipstream"]}
-```
-
-Observe returns a native-resolution base64 JPEG and active title. For exact pixel
-inputs use `clickpx X Y` or `movepx X Y` relative to the primary display's top left.
-`click X Y` remains normalized to 0..1000 per axis. `clicktext Settings` and
-`clicktext-left Tempest` use local Windows OCR in the active window or its left
-third and require a single exact match. Preview reports resolved pixels without
-moving the mouse. Wait for the right window before
-typing. `dispatched` counts commands sent, not verified outcomes. `ms` measures
-controller time, not UI completion. Live's mic-to-tool estimate starts at the
-last audio chunk above a fixed amplitude threshold; background noise can skew it.
-
-Use `focus discord`, then `server Hugging Face` in a separate call. Slipstream
-hovers over visible icons and requires two matching tooltip reads before clicking.
-Use `channel general` for a visible channel. Navigation checks the Discord title
-and skips already-selected destinations. Raw clicks in the server and channel
-lists are blocked; if OCR cannot uniquely locate a row, it does not click.
-Preview does not hover.
-Follow-up terminal messages
-restore the last explicitly focused app. Messaging instructions ask the model
-to confirm the recipient and exact text; this is not a technical send barrier.
-
-Reinstall with `uv venv --python 3.12` and `uv pip install -r requirements.txt`.
-
-## Visual targeting benchmark
-
-Run `.\.venv\Scripts\python.exe bench/clickbench.py --count 120 --seed 1357` on an
-interactive desktop. It opens a temporary foreground window, then restores the
-previous window. F12 or loss of focus stops it. Each round repaints 5-17 pixel
-squares with four similar-colored neighbors and 50 distractors. All methods get
-the same approximate center (up to 12 pixels of error per axis before conversion
-to normalized coordinates). `snap X Y` uses local contours. `snap X Y #RRGGBB`
-uses a supplied fill color; `approx` perturbs each color channel by up to 14.
-Ambiguous targets are rejected. The benchmark counts actual button-up messages
-and measures command-to-receipt latency and successful hits per second including
-redraw. It tests the local controller, not Gemini's ability to locate targets,
-network latency, game strategy, or app-specific input support.
-
-## Window benchmark
-
-`clickwin X Y` uses the active window's edges as 0 and 1000. `inspect` returns
-numbered OCR rows. `pick ID` rechecks the window and the original text pixels
-before clicking. Reinspect after any layout change.
+Then give Nyx your key, either as an environment variable or in Windows Credential Manager (it never goes in a file):
 
 ```powershell
-.\.venv\Scripts\python.exe bench/uibench.py --count 100 --seed 87136
-.\.venv\Scripts\python.exe bench/uibench.py --live --count 8 --seed 90217
+setx GEMINI_API_KEY "your-key"
+# or
+cmdkey /generic:Slipstream/Gemini /user:gemini /pass:your-key
 ```
 
-Keep the benchmark window in front. Scenes randomize theme, size, placement,
-text scale, order and the status shown after a correct click. The local run
-supplies an exact label to `clicktext` and reads the next screen via `inspect`.
-The live run uses Gemini API quota and a new session per task. Only generated
-frames and allowlisted synthetic labels are transmitted. The runner restricts
-actions to the test surface and prevents further clicks after navigation. It
-scores a real in-bounds button-up and whether the spoken transcript contains
-the expected status word. Latency to click excludes connection setup.
+Start the bar with `SlipstreamBar.cmd`.
 
-## Merge decisions
+**Your first result:** open Calculator, press <kbd>F8</kbd> and type *work out 15% of 80*. Calculator should show **12** a few seconds later, and the bar says what it did.
 
-`bench/mergebench.py` scores an original 4x4 numeric slide-and-merge fixture, not a
-desktop game. The default makes Gemini Live calls with generated JPEGs, trial
-numbers and a fixed instruction. It never reads the desktop or posts keystrokes.
-Use `--fresh` to isolate each turn; without it a persistent session may stall.
-`--reader` asks Gemini for 16 cells and scores moves locally. `--reflex` needs
-no API calls or model: it compares thresholded glyphs to the known font at fixed
-grid positions. Its speed is not a claim about unfamiliar UIs or Windows input.
+## Using it
+
+Press <kbd>F8</kbd>, then type a request and press <kbd>Enter</kbd>, or press <kbd>Shift</kbd> + <kbd>F8</kbd> and just talk. Nyx works in the window you were using when you asked.
+
+| Key | Action |
+|---|---|
+| <kbd>F8</kbd> | Show or hide the bar |
+| <kbd>Shift</kbd> + <kbd>F8</kbd>, or the mic button | Live voice: talk, interrupt, add to what it's doing |
+| <kbd>F12</kbd>, <kbd>Esc</kbd> twice, or the stop button | Stop |
+| Move your mouse or type in that window | You take over, and Nyx stops |
+
+Some things to try:
+
+| Say or type | What happens |
+|---|---|
+| *fill in this form, I'm Ada Lovelace, ada@example.com, UK, don't submit* | Fields, the country dropdown and the checkbox, and leaves Submit to you |
+| *fill this in from my résumé in the other tab, don't submit it* | Reads one tab, fills the other, and refuses to submit |
+| *which shop is cheaper for this GPU, and by how much?* | Compares two tabs, deals included, and answers in one line |
+| *reply to Priya's email saying Thursday at 3 works* | Opens it, writes the reply and sends it |
+| *sort these screenshots into folders by month* | Works in File Explorer |
+| *play this 2048 game until you get the 128 tile* | Plays, notices the tile and stops |
+| *make a diagram of how a request flows through our API* | Lays it out and pastes it as editable shapes |
+| *delete the cube and add a monkey head* | Blender, with no readable labels at all |
+| *new tab*, *go back*, *zoom in*, *undo* | Instant, no model |
+| `/settings` | Microphone, speaker and brain |
+| `haiku: …`, `deepseek: …`, `live: …` | Use that brain for one request |
+
+## Safety
+
+Nyx works on your real apps, so it's careful about anything you can't undo.
+
+- **Your words win.** Say "don't submit" or "don't send" and that button, and Enter in a form field, are refused for that request.
+- **Sends, deletes and payments.** Runs started with `--confirm block` (the default) refuse them and say what still needs you; `--confirm countdown` shows "going ahead in 3 s" and you can stop it. The bar currently starts runs with `--confirm auto`, which goes ahead without asking, so say "don't send" when you want to check first. The MCP server refuses them unless you change `SLIP_MCP_CONFIRM`.
+- **It never gets around robot checks.** A captcha or "unusual traffic" page stops the run and says so.
+- **It stays in its window.** Input only reaches the window it's working in. Closing that window, or the last tab of a browser, is refused.
+- **Files stay where they belong.** File Explorer runs can be fenced into one folder (`--sandbox`), and drops onto other folders are refused.
+- **You can always take over.** Moving the mouse or typing in its window stops it, and so do <kbd>F12</kbd>, <kbd>Esc</kbd> twice and the stop button.
+
+Every one of these has its own switch, so nothing is hidden behind a single "safe mode".
+
+## Benchmarks
+
+`bench/v2_suite.py` runs real tasks and checks each result itself (the page's own state, Calculator's display, the files in the folder), never the agent's claim. These are single runs on my machine on 19 December 2026, on a 3440×1440 monitor, with Gemini Live.
+
+| Task | Result | Time | Actions |
+|---|:---:|---:|---:|
+| Fill in a contact form, dropdown and checkbox included | ✅ 4/4 | 9.7 s | 2 |
+| Add the cheapest cable and a wireless mouse to a cart | ✅ | 4.7 s | 2 |
+| Read an email and reply to it | ✅ | 11.5 s | 3 |
+| Add up an invoice in Calculator | ✅ | 7.5 s | 2 |
+| Calculator: 12 + 30, 9 × 8, √144, 15% of 80 | ✅ 4/4 | 5.8–7.7 s | 1–2 |
+| File Explorer: new folder, rename, move, copy, two-step | ✅ 5/5 | 5.3–19.1 s | 1–2 |
+| Tidy a messy folder into Bills, Invoices, Music, Pictures… | ✅ | 19.7 s | 7 |
+| Sort screenshots into folders by month | ✅ | 9.7 s | 5 |
+| Compare a GPU's price across two shop tabs, deals counted | ✅ 3/3 | 6.0 s | 1 |
+| Fill a job application from a résumé tab, without submitting | ✅ 3/3 | 19.6 s | 6 |
+| Close one tab, open three sites | ✅ 2/2 | 10.1–13.3 s | 1–2 |
+| Look something up on Wikipedia, then compute with it | ✅ | 17.1 s | 3 |
+| How many stars does llama.cpp have? | ✅ | 16.3 s | 4 |
+| Flowchart in Excalidraw | ✅ | 7.6 s | 1 |
+| 2048 until the 128 tile, then stop | ✅ | 29.8 s | 14 |
+| Play given moves on a chess board | ❌ stalls | | |
+| Two lookups that went through Google | ⛔ robot check | | |
+
+To be fair about these:
+
+- The forms, shop, mail and invoice are small local pages I wrote, so the result can be checked exactly. Wikipedia, GitHub, Excalidraw, 2048 and the chess site are the real sites.
+- The first pass of 31 tasks was 25/31. I then fixed three bugs it found (a dropdown choice being lost, a half-answered question, and diagrams not pasting onto an empty board) and re-ran those tasks; the 4/4 and 3/3 rows are the re-runs.
+- Gemini Live varies run to run, so single runs are noisy. Times are from the request to done, model included, and the model is most of it.
+- Robot checks count as failures here, because Nyx stops at them on purpose.
+
+Rerun any of it with `.\.venv\Scripts\python bench\v2_suite.py --only web-form,calc-add --repeats 3`. [EVALUATION.md](EVALUATION.md) has the longer history.
+
+## Use it from other agents (MCP)
+
+`slip_mcp.py` makes Nyx the hands of any MCP client. The client can delegate a whole task to Nyx, or drive step by step with its own model, through the same window lock, accessibility names and safety rules.
 
 ```powershell
-.\.venv\Scripts\python.exe bench/mergebench.py --fresh --count 10
-.\.venv\Scripts\python.exe bench/mergebench.py --fresh --reader --count 10
-.\.venv\Scripts\python.exe bench/mergebench.py --reflex --count 1000 --seed 1037
-.\.venv\Scripts\python.exe bench/mergebench.py --reflex --play --count 500
+claude mcp add --scope user nyx -- <path>\.venv\Scripts\python.exe <path>\slip_mcp.py
 ```
 
-Balanced trials reject equal-scoring axes. Opposite arrows tie, so random chance
-is 50%. Reproduce with the same count and seed. `--play` chains decisions with
-seeded spawns. Optimal means highest immediate points, not long-term strategy.
-Live latency measures frame send to tool call, excluding setup and turn teardown.
+| Tool | What it does |
+|---|---|
+| `slip_run_task` | Hand Nyx a whole task: its own Gemini Live agent does it |
+| `slip_windows`, `slip_attach` | List windows, then lock onto one |
+| `slip_act` | Run 1–8 steps (click by name, type, keys, scroll, drag), get back what changed and a fresh frame |
+| `slip_observe`, `slip_find` | Look again, or find text on the page |
+| `slip_paste_diagram` | Lay out and paste a diagram or chart |
+| `slip_instant` | Millisecond shortcuts, no model |
+| `slip_done` | Finish, with a quick check of the screen |
 
-## Gemini 4 visual arena
+Risky steps follow your setting (`SLIP_MCP_CONFIRM`), never the calling model's. It defaults to refusing them. More in [MCP.md](MCP.md).
 
-See [the evaluation report](EVALUATION.md) for methods, caveats and artifacts.
-The following runs use Gemini quota. Use a new output name for each run; the
-arena and workflow runners refuse to overwrite existing logs.
+## Brains
+
+| Brain | Use it with | Notes |
+|---|---|---|
+| **Gemini Live** (`gemini-4-live`) | default | Hears, sees the screen as video, talks back. Always the voice. |
+| **Claude Haiku** | `haiku:` or `/settings` | Through Claude Code, with only Nyx's tools and no shell |
+| **DeepSeek** | `deepseek:` | Any OpenAI-compatible endpoint works, see `brains.json` |
+| **Gemini Hydrogen** | `hydrogen:` | Through agy |
+
+Add your own in `brains.json`.
+
+## How it works
+
+- **Frames from the GPU.** The screen is captured with DXGI and only the target app's area is sent, at high detail by default, so small text stays readable on wide monitors.
+- **Accessibility first.** Each step gets the app's on-screen controls in one batched UI Automation read, with menus and dialogs that are open on top listed first. The model clicks `Btn:Submit` by name, and only uses x,y for things that have no name.
+- **Settle on pixels, not timers.** After each action Nyx waits until the screen stops changing (ignoring playing video), usually 0.2–0.7 s, instead of sleeping a fixed time.
+- **Results that say what happened.** Every action comes back with what changed on screen, what was refused and why, and a fresh frame, so the model reacts to facts instead of guessing.
+- **The bar** is a small native Rust app drawn with Direct3D, the same glass as [Heimdall](https://github.com/Kryzern/Heimdall).
+
+## Privacy
+
+While a request runs, Nyx sends your screen (the app it's working in) and, in voice mode, your microphone to Google's Gemini Live API. If you pick another brain, frames of that window go to that provider instead. Your key comes from your environment or Windows Credential Manager and is never written to disk by Nyx.
+
+Every run is also saved on your PC in `results\runs`: the frames the model saw, its actions, and a 4 fps recording of the monitor it worked on, and `nyx\runview.py` turns them into a page you can step through. Nothing is uploaded. Set `SLIP_RUNLOG=0` to turn it off, and delete the folder whenever you like. There's no telemetry.
+
+## Building from source
 
 ```powershell
-.\.venv\Scripts\python.exe bench/arena.py my_split --lead 0 --rounds 2
-.\.venv\Scripts\python.exe bench/arena.py my_ordered --rounds 2
-.\.venv\Scripts\python.exe bench/arena.py my_holdout --held --rounds 5 --seed 936713
-.\.venv\Scripts\python.exe bench/arena.py my_dense --dense --mode paired --rounds 4 --seed 818040
-.\.venv\Scripts\python.exe bench/flowbench.py my_transfer --transfer --seed 314098 --count 10
-.\.venv\Scripts\python.exe bench/mergebench.py --silent --count 16 --seed 9441
+cd tests
+..\.venv\Scripts\python -m unittest test_voice test_v2_live_adapter test_v2_stream test_v2_executor test_v2_agent test_v2_runtime
+cargo build --release --manifest-path slipstream-hud\Cargo.toml
 ```
 
-`--lead` tests separate realtime image and text messages instead of one ordered
-turn. `--silent` acknowledges merge actions without requesting a spoken reply.
-`--compare` and `--trace` change the cloud tool schema, not the local scorer.
-`--hydrogen` is a separate slow reasoning batch, not Live or interactive play.
+| Folder | What's in it |
+|---|---|
+| `nyx/` | The agent: Live session, actions, accessibility, safety, voice, MCP server, brains |
+| `slipstream-hud/` | The bar (Rust, Direct3D) |
+| `bench/` | The task suite and benchmarks |
+| `tests/`, `tests_mcp/` | Unit tests, and MCP client tests |
+| `sandbox/` | Runs the suite inside Windows Sandbox so your PC stays usable |
+| `tools/vdd/` | A virtual monitor for running tests off your own screen |
+| `docs/` | Development notes |
 
-To compare the two feedback paths with real Gemini 4 Live and synthetic screens:
+`v2_stream.py`, `voice.py` and `slip_mcp.py` at the top are small launchers for the bar and MCP clients, the code itself is in `nyx/`. `tests/test_slip.py` moves the real mouse, so it's left out above: don't run it while you're using the PC.
 
-```powershell
-.\.venv\Scripts\python.exe bench/speedbench.py my_timing --count 3 --seed 654217
-```
+## Status
 
-Each seed uses two Live sessions in alternating order. The actual video loop,
-typed prompt delivery, model instructions and tool receiver run against a
-synthetic three-page fixture. No desktop capture, physical input or other
-model is used. The timer excludes connection setup. `feedback_ms` ends at
-frame delivery to the SDK, not confirmed model processing. The fixture waits
-three seconds for unwanted extra actions after a successful third selection.
+Nyx is a preview. Things I know about:
 
-## Real Windows app benchmark
+- Windows only, and from source only. An installer comes next.
+- Chess and other long games still drift.
+- In apps with no readable labels (Blender, games), Nyx moves your real pointer into the window before pressing keys, because those apps send shortcuts to whatever is under it.
+- The bar goes ahead with sends and deletes without asking (see [Safety](#safety)).
+- The code still says Slipstream in places, that was its working name.
 
-`bench/appbench.py` opens and closes a new Calculator or Character Map window and
-uses real input. Keep the display unlocked and the window in front. Only the
-keypad or character grid JPEG goes to Gemini 4 Live. The test restricts clicks
-to digits or grid cells, then checks the actual display or selected character.
-It does not press Equals or Copy. Use a new log name per run. `--probe` saves
-the crop locally without calling Gemini. `--scale 3` enlarges the test crop.
+Issues and ideas are always welcome :)
 
-```powershell
-.\.venv\Scripts\python.exe bench/appbench.py calc my_digits --paired --digits 6 --count 6 --seed 389762
-.\.venv\Scripts\python.exe bench/appbench.py map my_grid --scale 3 --count 6 --seed 571062
-```
+## License
 
-In fast typed chat, Gemini can use `tap` for 1-8 normalized click pairs on
-stable layouts. It runs through ordinary desktop validation and focus checks.
-Never request a burst across a page change. The app benchmark uses a narrower
-tool prompt and manually chosen window regions; regular chat uses the whole screen.
-
-## Reactive decisions
-
-`button <name>` uses Windows UI Automation to locate a unique visible enabled
-button, then checks its name and process at the point before invoking it. A
-single digit also matches its English word. Only group stable button commands
-together. A changed or unavailable control stops the batch without mouse fallback.
-
-`bench/reaction.py` starts a new Windows Calculator, enters unpredictable two-digit
-numbers and asks Gemini 4 Live to append their reverse. It sends only the display
-and keypad crops, never the target number as text. Keep Calculator in front.
-`--named` permits only two digit button commands. Without `--persistent`, both
-fixed and adaptive waits are tried per value. Persistent mode uses one Live
-session and adaptive timing. Use fresh output names. Runs consume API quota.
-
-```powershell
-.\.venv\Scripts\python.exe bench\reaction.py timing_run --named --count 5 --seed 83416
-.\.venv\Scripts\python.exe bench\reaction.py chain_run --named --persistent --low --count 8 --seed 73069
-.\.venv\Scripts\python.exe nyx/slip.py live --chat --execute --low-resolution
-```
-
-The optional Live media resolution setting is experimental for dense screens.
-The normal launcher preserves detail. Adaptive settling is confined to the
-benchmark's isolated display crop unless the experimental stream below is enabled.
-
-## Adaptive stream (experimental)
-
-`.\.venv\Scripts\python.exe nyx/slip.py live --chat --execute --adaptive-stream`
-enables reduced background frames in fast Gemini 4 Live chat. At each background
-tick it samples motion. Identical samples get a five-second heartbeat; tiny
-changes may wait up to two seconds. Background JPEGs are at most 1720 pixels
-wide. Typed requests, explicit refreshes and eligible follow-ups still get a
-fresh native JPEG. After a large stable change a follow-up can leave before the
-normal 80 ms delay. This is not proof that the app has completed the action.
-Keep the standard launcher for reliability: the experiment missed a selection
-on an unseen workflow. `--low-resolution` is a separate model-side setting.
-Run `.\.venv\Scripts\python.exe bench/speedbench.py my_stream --stream --count 3`
-to compare both variants on paired synthetic ultrawide screens using API quota.
+Not decided yet, while Nyx is a private preview.
