@@ -5530,8 +5530,14 @@ class StreamAgent:
                     await self._wait_target(str(actions[end + 1].target_label).split(":", 1)[1].strip(),
                                             SETTLE_BETWEEN_VIEW_MS)
                 else:
-                    await self._settle(ceiling_ms=SETTLE_BETWEEN_VIEW_MS if view else SETTLE_BETWEEN_MS,
-                                       between=not view)
+                    ceiling = SETTLE_BETWEEN_VIEW_MS if view else SETTLE_BETWEEN_MS
+                    cap = int(os.environ.get("SLIP_BATCH_REPORT_MS", "0") or 0)
+                    if cap > 0 and not view:
+                        # Cua Driver 0.77 (#9785): an intermediate step of a batch waits at most
+                        # 100 ms for its report; later changes are still in the act's final look.
+                        # Steps that open something (Enter, a menu) keep the full wait.
+                        ceiling = min(ceiling, cap)
+                    await self._settle(ceiling_ms=ceiling, between=not view)
         self._act_end = time.monotonic()
         # Remember the action only when it actually landed: a refused act
         # changed nothing, so repeating it must not read as a repeat.

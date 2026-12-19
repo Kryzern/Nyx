@@ -496,6 +496,46 @@ class ExcalidrawFlow(Excalidraw):
         return flowchart_verdict(els)
 
 
+class ExcalidrawBusy(ExcalidrawFlow):
+    """12-19 live: on a board that already had a drawing, the new diagram was pasted on top of
+    it. The board starts with someone's sketch in the middle; the flowchart must not cover it."""
+    name = "excalidraw-busy"
+
+    def setup(self, rect) -> None:
+        super().setup(rect)
+        import random
+        seed = []
+        for i, (x, y, w, h, kind) in enumerate([(260, 220, 900, 560, "rectangle"), (420, 330, 260, 160, "ellipse"),
+                                                 (760, 420, 280, 200, "diamond")]):
+            seed.append({"id": f"seed{i}", "type": kind, "x": x, "y": y, "width": w, "height": h, "angle": 0,
+                         "strokeColor": "#1e1e1e", "backgroundColor": "#ffec99" if i else "transparent",
+                         "fillStyle": "solid", "strokeWidth": 2, "strokeStyle": "solid", "roughness": 1,
+                         "opacity": 100, "groupIds": [], "frameId": None, "roundness": None,
+                         "seed": random.randint(1, 2 ** 30), "version": 1, "versionNonce": random.randint(1, 2 ** 30),
+                         "isDeleted": False, "boundElements": None, "updated": 1, "link": None, "locked": False})
+        self._eval(f"localStorage.setItem('excalidraw', {json.dumps(json.dumps(seed))}); true")
+        self._cdp("Page.reload", {"ignoreCache": False})
+        time.sleep(3.0)
+        for _ in range(10):
+            if len(self._scene()) >= 3:
+                break
+            time.sleep(0.5)
+        self.seed_box = (260.0, 220.0, 1160.0, 780.0)
+        self.baseline = {e.get("id") for e in self._scene()}
+
+    def check(self, run):
+        ok, msg = super().check(run)
+        try:
+            els = [e for e in self._scene() if e.get("id") not in getattr(self, "baseline", set())]
+            kept = sum(1 for e in self._scene() if str(e.get("id", "")).startswith("seed"))
+        except Exception as e:
+            return False, f"could not read the scene: {e!r}"
+        sb = self.seed_box
+        on_top = sum(1 for e in els if e.get("type") != "arrow"
+                     and min(_box(e)[2], sb[2]) > max(_box(e)[0], sb[0]) and min(_box(e)[3], sb[3]) > max(_box(e)[1], sb[1]))
+        return ok and on_top == 0 and kept == 3, f"{msg} on_existing_drawing={on_top} existing_kept={kept}/3"
+
+
 def stray_keys(st: dict) -> list[str]:
     """Shortcut keys that fired on the page, minus one 'c' used to open the only compose window
     (a real shortcut, not stray typing)."""
@@ -1575,7 +1615,7 @@ REAL_SET = "real-sawadika,real-sandstorm,real-pause-then-play,real-similar-song,
 
 TASKS = {t.name: t for t in (
     CalcAdd, CalcMul, _explorer(b.ExplorerFolder), _explorer(b.ExplorerRename), _explorer(b.ExplorerMove),
-    Messy, WebForm, WebStore, WebMail, InvoiceCalc, LookupTokyo, Game2048, Game2048To128, Excalidraw, ExcalidrawFlow, MailTwoStep,
+    Messy, WebForm, WebStore, WebMail, InvoiceCalc, LookupTokyo, Game2048, Game2048To128, Excalidraw, ExcalidrawFlow, ExcalidrawBusy, MailTwoStep,
     YtSong, YtSecond, YtFollow, YtAsk, AmazonOne, AmazonThree, WikiCalc, TabClose, WikiLookup, ChessMove, ChessBoard,
     CalcSqrt, CalcPct, ExplorerCopy, ExplorerTwoMove, MoonLookup, EiffelLookup, YtPause, TabOpen, WikiLink,
     PriceCompare, ResumeApply, GithubStars, ShotsByMonth, DarkMode, DownloadRelease,
