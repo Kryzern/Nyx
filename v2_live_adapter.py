@@ -217,7 +217,9 @@ _KEY_NAMES = frozenset(
     "space spacebar left right up down home end pageup pagedown page_up page_down pgup pgdn "
     "delete del insert ins apps menu contextmenu printscreen prtsc capslock numlock "
     "scrolllock pause break".split()
-) | frozenset(f"f{n}" for n in range(1, 25))
+) | frozenset(f"f{n}" for n in range(1, 25)) | frozenset(
+    f"{p}{n}" for p in ("numpad", "numpad_", "num", "kp", "keypad") for n in
+    list("0123456789") + ["plus", "minus", "multiply", "divide", "decimal"])
 
 
 def looks_like_text_not_keys(keys: str) -> bool:

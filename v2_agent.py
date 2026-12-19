@@ -105,6 +105,8 @@ def normalize_keys(keys: str) -> str:
     for k in keys.split("+"):
         k = re.sub(r"\s*arrow\s*", " ", k.strip().casefold()).strip()
         k = re.sub(r"\bkey\b", "", k).replace(" ", "")
+        # 'numpad_1', 'num 1', 'kp1', 'keypad1' -> 'numpad1'
+        k = re.sub(r"^(?:numpad|num|kp|keypad)_?(\d|plus|minus|multiply|divide|decimal)$", r"numpad\1", k)
         parts.append(_KEY_ALIASES.get(k, k))
     return "+".join(p for p in parts if p) or keys
 
@@ -1062,8 +1064,22 @@ class ClosedLoopAgent:
         if spec.op == "key" and spec.keys:
             region = _clamp(spec.expected_change_rect, bounds) if spec.expected_change_rect else bounds
             held = getattr(spec, "hold_ms", 0)
-            action = lambda k=normalize_keys(spec.keys), h=held: self._run_desk(  # noqa: E731
-                [f"keyhold {h} {k}" if h else f"key {k}"], root)
+            def action(k=normalize_keys(spec.keys), h=held, ml=ml, mt=mt):
+                cmds = [f"keyhold {h} {k}" if h else f"key {k}"]
+                if (root and os.environ.get("SLIP_KEY_POINTER", "1") != "0"
+                        and not getattr(self.desk, "background", False)):
+                    # Apps like Blender send a shortcut to the panel under the mouse, not to
+                    # the focused window: with the pointer outside, Shift+A did nothing (12-19).
+                    try:
+                        import win32api
+                        import win32gui
+                        cx, cy = win32api.GetCursorPos()
+                        l, t, r, b = win32gui.GetWindowRect(root)
+                        if not (l <= cx < r and t <= cy < b) and r - l > 40 and b - t > 40:
+                            cmds.insert(0, f"movepx {(l + r) // 2 - ml} {(t + b) // 2 - mt}")
+                    except Exception:
+                        pass
+                return self._run_desk(cmds, root)
             confirm, timeout_ms = None, self.evidence_timeout_ms
             if (spec.keys.strip().lower() in ("up", "down", "left", "right", "arrowup", "arrowdown",
                                                "arrowleft", "arrowright") and not held

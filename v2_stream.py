@@ -1916,6 +1916,19 @@ def _progress_number(progress: str, ask: str) -> int | None:
     return max(nums) if nums else None
 
 
+_CHROME_CTRL = re.compile(r"^(?:\w+:)?\s*(?:system|minimi[sz]e|maximi[sz]e|restore|close)\s*$", re.I)
+
+
+def _app_controls(listing) -> list[str]:
+    """Named controls of the app itself, without the window's own System/Minimize/Maximize/Close."""
+    if isinstance(listing, (list, tuple)):
+        items = [str(x) for x in listing]
+    else:
+        text = re.sub(r"^\s*visible controls:\s*", "", str(listing or ""), flags=re.I)
+        items = re.split(r",\s*|\n", text)
+    return [x.strip() for x in items if x.strip() and not _CHROME_CTRL.match(x.strip())]
+
+
 def _nav_only(actions) -> bool:
     """An act made only of arrow/WASD/space taps (a key-driven game)."""
     return bool(actions) and all(getattr(a, "op", "") == "key"
@@ -2334,6 +2347,8 @@ class StreamAgent:
 
     async def _retarget(self, new: int, app: str, how: str) -> dict[str, Any]:
         import win32gui
+        if os.environ.get("SLIP_OPEN_GRACE", "1") != "0":
+            self._grace_until = max(getattr(self, "_grace_until", 0.0), time.perf_counter() + 2.0)
         # keep the work on this run's display
         l, t_, r, b = win32gui.GetWindowRect(new)
         dl, dt, dr, db = self.desk.rect
@@ -2363,6 +2378,10 @@ class StreamAgent:
             if not getattr(self.desk, "background", False):
                 from v2_runtime import _force_foreground
                 await asyncio.to_thread(_force_foreground, new)
+            if os.environ.get("SLIP_OPEN_GRACE", "1") != "0":
+                # Moving/raising a window under a still mouse read as the user moving it: the
+                # run halted 0.1 s after Blender opened (12-19). A short grace re-arms instead.
+                self._grace_until = max(getattr(self, "_grace_until", 0.0), time.perf_counter() + 1.5)
         await self._settle(long=True)
         await self.send_frame()
         text = self._viewport_text()
@@ -3156,6 +3175,25 @@ class StreamAgent:
                     self._tail_since = None
                 self._audio_last_at = now_a
                 speaker.play(_get(blob, "data"))
+
+    def _blind_app(self) -> bool:
+        """The app shows almost no readable controls (Blender, a game, a canvas) and this task
+        changed something: nothing but a look can confirm it. 12-19 Blender: 'a cylinder added
+        to your scene' was said with no cylinder there (SLIP_END_CHECK_BLIND, default on)."""
+        if os.environ.get("SLIP_END_CHECK_BLIND", "1") == "0" or not self.root:
+            return False
+        steps = " ".join(str(x) for x in (getattr(self, "done_steps", None) or []))
+        if not re.search(r"\b(?:click|key|type|drag|double|right)\b", steps):
+            return False                       # only opened something: nothing to check
+        try:
+            listing = self._controls(self._observation()[0])[1]
+            named = _app_controls(listing)
+        except Exception:
+            return False
+        blind = len(named) <= 4
+        if blind:
+            self.log(f"[endcheck] app shows {len(named)} named controls: checking the result by sight")
+        return blind
 
     def _ask_text(self) -> str:
         """The latest request, plus the model's own opening line ('Going for the 64.'): Live's
@@ -6830,7 +6868,7 @@ class StreamAgent:
                                     self._last_activity = time.perf_counter()
                                     continue
                                 import end_check as _ec
-                                _live_check = (not getattr(self, "_planner", None) and (_ec.enabled(str(self.goal or goal or "")) or _ec.enabled(self._ask_text()))
+                                _live_check = (not getattr(self, "_planner", None) and (_ec.enabled(str(self.goal or goal or "")) or _ec.enabled(self._ask_text()) or self._blind_app())
                                                and getattr(self.desk, "execute", False) and bool(self.goal or goal)
                                                and verdict_status == "unverified")
                                 if ((getattr(self, "_planner", None) or _live_check) and self._planner_checks < 2

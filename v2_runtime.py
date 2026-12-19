@@ -1419,12 +1419,21 @@ def _send_vk(vk: int, *, extended: bool = False) -> int:
     return ctypes.windll.user32.SendInput(2, packet, ctypes.sizeof(INPUT))
 
 
+# Numpad keys and the rest of the F row (12-19 Blender: 'numpad_1' was typed as text). Behind
+# SLIP_NUMPAD_KEYS (default on).
+_EXTRA_VKS: dict[str, int] = ({**{f"numpad{n}": 0x60 + n for n in range(10)},
+                               "numpadmultiply": 0x6A, "numpadplus": 0x6B, "numpadminus": 0x6D,
+                               "numpaddecimal": 0x6E, "numpaddivide": 0x6F, "insert": 0x2D,
+                               **{f"f{n}": 0x6F + n for n in range(13, 25)}}
+                              if __import__("os").environ.get("SLIP_NUMPAD_KEYS", "1") != "0" else {})
+
+
 def _combo_vks(combo: str) -> list[int]:
     from desktop import KEYS
     keys_map = {**KEYS, **{f"f{n}": 0x6F + n for n in range(1, 13)},
                 "escape": 27, "pageup": 33, "pagedown": 34, "page_up": 33, "page_down": 34, "pgup": 33,
                 "pgdn": 34, "return": 13, "space": 0x20, "spacebar": 0x20,
-                "plus": 0xBB, "equal": 0xBB, "minus": 0xBD}
+                "plus": 0xBB, "equal": 0xBB, "minus": 0xBD, **_EXTRA_VKS}
     out = []
     for k in (k.strip().lower() for k in combo.split("+") if k.strip()):
         if k in keys_map:
@@ -1445,6 +1454,7 @@ def _send_key_combo(combo: str) -> int:
     KEYS.update({"escape": 27, "pageup": 33, "pagedown": 34, "page_up": 33, "page_down": 34,
                  "pgup": 33, "pgdn": 34, "return": 13,
                  "plus": 0xBB, "equal": 0xBB, "minus": 0xBD})          # zoom (instant commands)
+    KEYS.update(_EXTRA_VKS)
 
     keys = [k.strip().lower() for k in combo.split("+") if k.strip()]
     if not keys or any(k not in KEYS for k in keys):
