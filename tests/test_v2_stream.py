@@ -1022,6 +1022,25 @@ class PlaybackCheckTests(unittest.TestCase):
         self.assertIsNone(V.playback_mismatch("open GitHub", ["Now playing: Thunderstruck by 2CELLOS"]))
 
 
+class PlayTargetTests(unittest.TestCase):
+    def test_generic_play_button_is_aimed_at_the_artist_row(self):
+        from types import SimpleNamespace as NS
+        import v2_stream as V
+        cands = [NS(label="Btn:Play Thunderstruck", enabled=True),
+                 NS(label="Link:2CELLOS", enabled=True),
+                 NS(label="Btn:Thunderstruck AC/DC", enabled=True),
+                 NS(label="Btn:Play Thunderstruck…s Beethoven)", enabled=True)]
+        self.assertEqual(
+            V.prefer_artist_play_target("Play Thunderstruck", cands,
+                                        "Play music to Thunderstruck by AC/DC."),
+            "Btn:Thunderstruck AC/DC")
+        self.assertIsNone(V.prefer_artist_play_target("Play Thunderstruck", cands, "play Thunderstruck"))
+        self.assertIsNone(V.prefer_artist_play_target("Btn:Thunderstruck AC/DC", cands,
+                                                      "play Thunderstruck by AC/DC"))
+        self.assertIsNone(V.prefer_artist_play_target("Play Back in Black", cands,
+                                                      "play Thunderstruck by AC/DC"))
+
+
 class CanvasDetectionTests(unittest.TestCase):
     def test_excalidraw_is_a_canvas_but_spotify_and_docs_are_not(self):
         import v2_stream as V

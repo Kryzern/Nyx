@@ -971,6 +971,13 @@ def _sig_tokens(text: str) -> list[str]:
             if len(w) >= 2 and w not in _PLAY_STOP]
 
 
+def requested_artist(goal: str) -> str:
+    m = re.search(r"\bby\s+([A-Za-z0-9][A-Za-z0-9&' ./-]{0,40})", goal or "", re.I)
+    if not m:
+        return ""
+    return re.split(r"[,.;!?]|\b(?:on|in|at|yeah|please|and then)\b", m.group(1), flags=re.I)[0].strip()
+
+
 def playback_mismatch(goal: str, screen_text: Any) -> str | None:
     """The player says 'Now playing: X', and X does not match what the user asked to play
     (live 12-19 Spotify: asked for Thunderstruck by AC/DC, played 2CELLOS and claimed AC/DC)."""
@@ -979,19 +986,18 @@ def playback_mismatch(goal: str, screen_text: Any) -> str | None:
         return None
     g = goal or ""
     asks_play = bool(re.search(r"\b(play|listen|put on|watch)\b", g, re.I))
-    m = re.search(r"\bby\s+([A-Za-z0-9][A-Za-z0-9&' ./-]{0,40})", g, re.I)
+    artist = requested_artist(g)
     if not asks_play:
         # STT may drop "play" ("Fischer Thunderstruck by AC/DC"): an artist phrase on a media
         # page still means play unless the user is asking a question about it.
-        if not m or re.search(r"\?|^\s*(?:who|what|which|when|where|why|how)\b", g, re.I):
+        if not artist or re.search(r"\?|^\s*(?:who|what|which|when|where|why|how)\b", g, re.I):
             return None
     now_t = set(_sig_tokens(now))
-    if m:
-        artist = re.split(r"[,.;!?]|\b(?:on|in|at|yeah|please|and then)\b", m.group(1), flags=re.I)[0]
+    if artist:
         at = _sig_tokens(artist)
         if at and not all(w in now_t for w in at):
             return (f"The player now says 'Now playing: {now}', which does not match the artist asked for "
-                    f"({artist.strip()}). Do not say it is playing. Find the exact result row for that artist "
+                    f"({artist}). Do not say it is playing. Find the exact result row for that artist "
                     "and track (the row naming both, not a generic Play button), start it, and check the "
                     "'Now playing' line before calling done.")
     wanted = _sig_tokens(g)
@@ -1000,6 +1006,35 @@ def playback_mismatch(goal: str, screen_text: Any) -> str | None:
                 f"({g.strip()[:120]}). Do not say it is playing. Pick the exact matching result row, or "
                 "search again, then check the 'Now playing' line before calling done.")
     return None
+
+
+def prefer_artist_play_target(target_label: str, candidates: Sequence[Any], goal: str) -> str | None:
+    """A click on a generic 'Play <title>' when the user asked for '<title> by <artist>': if the
+    list has one row naming both the title and the artist (e.g. 'Btn:Thunderstruck AC/DC'),
+    aim at that row instead of a cover's Play button (live 12-19: played 2CELLOS)."""
+    artist = requested_artist(goal)
+    if not artist:
+        return None
+    raw = str(target_label or "").strip()
+    clean = raw.split(":", 1)[1].strip() if ":" in raw and len(raw.split(":", 1)[0]) <= 14 else raw
+    if not re.match(r"play\b", clean, re.I):
+        return None
+    a_tok = _sig_tokens(artist)
+    clicked = _sig_tokens(clean)
+    if not a_tok or not clicked or all(w in clicked for w in a_tok):
+        return None
+    title_tok = [w for w in clicked if w not in a_tok]
+    if not title_tok:
+        return None
+    hits = []
+    for c in candidates or ():
+        if not getattr(c, "enabled", True) or not getattr(c, "label", ""):
+            continue
+        ct = set(_sig_tokens(str(c.label)))
+        if all(w in ct for w in title_tok) and all(w in ct for w in a_tok):
+            hits.append(c)
+    names = sorted({" ".join(str(getattr(c, "label", "")).split()) for c in hits})
+    return names[0] if len(names) == 1 else None
 
 
 _CANVAS_HINT = re.compile(r"excalidraw|drawing canvas|canvas actions|draw\.io|diagrams\.net|tldraw|whiteboard|figma|canva", re.I)
@@ -5554,6 +5589,7 @@ class StreamAgent:
 
     async def _run_segments(self, actions, sig, desc, text_before, before_frame,
                             approved, *, typed_in_bar: bool = False) -> tuple[dict[str, Any], str]:
+        actions = list(actions)
         results: list[Any] = []
         planned = len(actions)
         start = 0
@@ -5617,7 +5653,16 @@ class StreamAgent:
             getattr(self, "_tm", []).append(("seg_uia", time.perf_counter()))
             steps = []
             for idx in range(start, end + 1):
-                step, err = self.agent._build_step(actions[idx], stamp, obs, cands, idx)
+                spec = actions[idx]
+                if (spec.op == "click" and spec.target_label and self.goal
+                        and os.environ.get("SLIP_PLAY_TARGET", "1") != "0"):
+                    better = prefer_artist_play_target(spec.target_label, cands, self.goal)
+                    if better and better != spec.target_label:
+                        self.log(f"[play] aimed at {better!r} instead of {spec.target_label!r} "
+                                 f"(artist asked: {requested_artist(self.goal)})")
+                        spec = dataclasses.replace(spec, target_label=better)
+                        actions[idx] = spec
+                step, err = self.agent._build_step(spec, stamp, obs, cands, idx)
                 if err or step is None:
                     if not results:
                         return {"ok": False, "status": "refused_before_input", "reason": err or "build_failed",
