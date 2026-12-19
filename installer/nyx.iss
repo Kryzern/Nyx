@@ -63,8 +63,10 @@ var
   Dir: String;
 begin
   Dir := ExpandConstant('{app}');
+  // Escape single quotes for the PowerShell string (a user folder can contain one).
+  StringChangeEx(Dir, '''', '''''', False);
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -Command "Get-Process nyx, python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + Dir + '\*'' } | Stop-Process -Force"',
+    '-NoProfile -Command "Get-Process nyx, python, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + Dir + '\*'' } | Stop-Process -Force; Start-Sleep -Milliseconds 300"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
@@ -155,7 +157,7 @@ begin
   begin
     Key := Trim(KeyPage.Values[0]);
     if Key <> '' then
-      Exec(ExpandConstant('{sys}\cmdkey.exe'), '/generic:Nyx/Gemini /user:gemini /pass:' + Key, '', SW_HIDE, ewWaitUntilTerminated, Code);
+      Exec(ExpandConstant('{sys}\cmdkey.exe'), '/generic:Nyx/Gemini /user:gemini /pass:"' + Key + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
     SavePermission;
   end;
 end;

@@ -1,7 +1,7 @@
 # Builds the Nyx installer: dist\Nyx-<version>-x64-setup.exe
 #   powershell -ExecutionPolicy Bypass -File installer\build.ps1 [-Version 0.2.0]
 # Needs Rust, uv and Inno Setup 6. The installer carries its own Python, so users need nothing else.
-param([string]$Version = "0.2.1")
+param([string]$Version = "0.2.2")
 $ErrorActionPreference = "Stop"
 $root  = Split-Path $PSScriptRoot -Parent
 $build = Join-Path $PSScriptRoot "build"
@@ -45,8 +45,13 @@ Copy-Item (Join-Path $PSScriptRoot "nyx.ico") $stage
 & $python -m compileall -q -j 0 (Join-Path $stage "nyx") | Out-Null
 
 Write-Host "== check"
-& $python -c "import sys; sys.path.insert(0, r'$stage\nyx'); import v2_stream, voice, slip_mcp, brains; import cv2, numpy, win32gui, winrt.windows.media.ocr, google.genai, mcp; print('imports ok')"
+& $python -c "import sys; sys.path.insert(0, r'$stage\nyx'); import v2_stream, voice, slip_mcp, brains; import cv2, numpy, win32gui, winrt.windows.media.ocr, google.genai, mcp, livekit; print('imports ok')"
 if ($LASTEXITCODE) { throw "the bundled Python can't import Nyx" }
+# Separate processes: soundcard sets a COM mode that makes comtypes/pycaw refuse to import afterwards.
+& $python -c "import pycaw.pycaw, psutil, comtypes; print('audio imports ok')"
+if ($LASTEXITCODE) { throw "the bundled Python can't import audio deps" }
+& $python -c "import soundcard; print('soundcard import ok')"
+if ($LASTEXITCODE) { throw "the bundled Python can't import soundcard" }
 
 Write-Host "== installer"
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
