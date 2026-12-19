@@ -720,6 +720,12 @@ def stream_live_config(goal: str, *, media_resolution: str = "MEDIA_RESOLUTION_M
             picked = ""
         if picked:
             cfg["speech_config"] = {"voice_config": {"prebuilt_voice_config": {"voice_name": picked}}}
+        # 12-19 live: "play Sawadika by Lisa" over music came back as Portuguese ("Diga para ele")
+        # and as "a radio by LEON": the recognizer guessed the language. Pin it (SLIP_VOICE_LANG=auto
+        # restores detection).
+        lang = os.environ.get("SLIP_VOICE_LANG", "en-US")
+        if lang and lang != "auto":
+            cfg.setdefault("speech_config", {})["language_code"] = lang
         # 12-18: 'play' in 'play Back in Black' was lost: 120 ms before detected speech is too
         # little for a soft first word. A shorter end-of-turn pause starts the work sooner; a
         # pause mid-request is harmless now (words added while it works extend the task).
@@ -2948,7 +2954,11 @@ class StreamAgent:
     def _user_spoke_since_task_end(self) -> bool:
         """The mic heard the user start talking after the last task ended (Gemini does not
         always send input_transcription, even when its model heard the request)."""
-        return getattr(self, "_last_onset_at", 0.0) > getattr(self, "_task_ended_at", 0.0) - 0.5
+        if getattr(self, "_last_onset_at", 0.0) > getattr(self, "_task_ended_at", 0.0) - 0.5:
+            return True
+        # Speech before the session was ready (the early mic's held audio) counts for the first task.
+        info = getattr(getattr(self, "_mic", None), "preroll_info", None) or {}
+        return not self.heard and info.get("speech_at_s") is not None
 
     def _target_gone(self) -> bool:
         """The pinned target window was closed (live 12-18: a bad Btn:Close shut Chrome; the
@@ -6876,7 +6886,16 @@ class StreamAgent:
             intro += "\n" + gn
         caret = self._caret_field()
         intro += f"\nText cursor now: {caret_note(caret)}"
-        await self.session.send_realtime_input(text=intro)
+        if persistent and not goal and os.environ.get("SLIP_QUIET_INTRO", "1") != "0":
+            # 12-19 live: sent as realtime text, these screen notes were a user turn the model
+            # answered before anyone spoke: it opened Slack, then Edge, with no audio at all.
+            # As context without a turn, it answers only the user's speech.
+            await self.session.send_client_content(turns={"role": "user", "parts": [{"text": intro}]},
+                                                   turn_complete=False)
+            self._awaiting_speech = True             # no call runs until the user has spoken
+            self._task_ended_at = time.perf_counter()
+        else:
+            await self.session.send_realtime_input(text=intro)
         if runlog.current() is not None:
             runlog.current().event("intro", text=intro)
         self._sent_at = time.perf_counter()
