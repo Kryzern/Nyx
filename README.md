@@ -126,7 +126,9 @@ Every one of these has its own switch, so nothing is hidden behind a single "saf
 
 ## Benchmarks
 
-`bench/v2_suite.py` runs real tasks and checks each result itself (the page's own state, Calculator's display, the files in the folder), never the agent's claim. These are single runs on my machine on 19 December 2026, on a 3440×1440 monitor, with Gemini Live.
+`bench/v2_suite.py` runs real tasks and checks each result itself (the page's own state, Calculator's display, the files in the folder), never the agent's claim. These are single runs on my machine on 19 December 2026, with Gemini Live.
+
+**I tested it in the worst case: a 3440×1440 ultrawide.** That's the most screen to read and the smallest text per frame, so on a normal 1080p or 1440p monitor your runs should be even better.
 
 | Task | Result | Time | Actions |
 |---|:---:|---:|---:|
