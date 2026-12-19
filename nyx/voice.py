@@ -131,9 +131,12 @@ class MediaDucker:
     def start(self) -> None:
         if os.environ.get("SLIP_DUCK_MEDIA", "1") == "0":
             return
-        try:
-            import pycaw.pycaw  # noqa: F401
-        except Exception:
+        # Don't import pycaw/comtypes here: soundcard (loopback) may already have set this
+        # thread's COM mode, and comtypes then refuses to import ("Cannot change thread mode
+        # after it is set"), which silently disabled ducking. The worker imports in its own
+        # thread with its own COM apartment.
+        import importlib.util
+        if importlib.util.find_spec("pycaw") is None or importlib.util.find_spec("comtypes") is None:
             return
         self.thread = threading.Thread(target=self._run, name="nyx-media-duck", daemon=True)
         self.thread.start()
