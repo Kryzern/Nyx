@@ -14,7 +14,7 @@ For deliberate repeated clicks, request one batch of at most four actions.
 The agent rejects identical consecutive batches and can stop as `stalled`.
 
 The optional expected output is an exact, case-sensitive UI Automation
-Text label (also `--expect-text` in `v2_agent.py` and `v2_stream.py`).
+Text label (also `--expect-text` in `nyx/v2_agent.py` and `v2_stream.py`).
 For example, if an app exposes `Display is 42`, enter that whole label.
 `done` verifies that label, not how it got there. A pre-existing label
 can match; it cannot prove a file was saved or a drawing is correct.
@@ -36,13 +36,13 @@ In typed Gemini 4 Live execution, eligible clicks and scrolls now get a silent
 tool acknowledgement followed by an ordered fresh image after the turn ends
 and at least 80 ms have elapsed. Up to six such follow-ups per typed request
 can add image tokens. For the old background-video-only feedback path use
-`slip.py live --chat --execute --standard-feedback`. Preview, voice, hover,
+`nyx/slip.py live --chat --execute --standard-feedback`. Preview, voice, hover,
 other models and no-screen operation do not use the fast path.
 
 ## Model policy and audit
 
 The only allowed cloud model by default is `gemini-4-live`. `--model` cannot
-override this rule. Only the separate `mergebench.py --hydrogen` experiment
+override this rule. Only the separate `bench/mergebench.py --hydrogen` experiment
 can request `gemini-4-hydrogen`, and only if `SLIPSTREAM_ALLOW_HYDROGEN=1`
 is also set. No fallback. Local mode still allows arbitrary loopback models.
 
@@ -115,10 +115,10 @@ can mean earlier steps ran; check the dispatch count and actual window.
 The last press is not itself proof the destination loaded. The controller
 checks button identity, not the business effect of a label.
 
-`pathbench.py smoke --check` opens a private native test window and exercises
+`bench/pathbench.py smoke --check` opens a private native test window and exercises
 successful, missing, duplicate and stale controls without Gemini.
-`pathbench.py demo --direct --count 6` tests explicit routes locally.
-`pathbench.py paired --seed 893215 --count 6` compares Gemini 4 Live decisions
+`bench/pathbench.py demo --direct --count 6` tests explicit routes locally.
+`bench/pathbench.py paired --seed 893215 --count 6` compares Gemini 4 Live decisions
 on the same screens, alternating protocol order. Use new log names each time.
 
 Execution uses an animated, click-through virtual pointer. Movement, clicks
@@ -147,11 +147,11 @@ if the session disconnects or the monitor configuration changes.
 From PowerShell in F:\Slipstream:
 
 ```powershell
-.\.venv\Scripts\python.exe slip.py live --no-screen
-.\.venv\Scripts\python.exe slip.py bench
+.\.venv\Scripts\python.exe nyx/slip.py live --no-screen
+.\.venv\Scripts\python.exe nyx/slip.py bench
 .\.venv\Scripts\python.exe -m unittest
-.\.venv\Scripts\python.exe slip.py local --model YOUR_MODEL --port 8080 --task "Open calculator"
-.\.venv\Scripts\python.exe slip.py stdio
+.\.venv\Scripts\python.exe nyx/slip.py local --model YOUR_MODEL --port 8080 --task "Open calculator"
+.\.venv\Scripts\python.exe nyx/slip.py stdio
 ```
 
 Append `--execute` for real input. Local mode uses a separately running
@@ -193,7 +193,7 @@ Reinstall with `uv venv --python 3.12` and `uv pip install -r requirements.txt`.
 
 ## Visual targeting benchmark
 
-Run `.\.venv\Scripts\python.exe clickbench.py --count 120 --seed 1357` on an
+Run `.\.venv\Scripts\python.exe bench/clickbench.py --count 120 --seed 1357` on an
 interactive desktop. It opens a temporary foreground window, then restores the
 previous window. F12 or loss of focus stops it. Each round repaints 5-17 pixel
 squares with four similar-colored neighbors and 50 distractors. All methods get
@@ -212,8 +212,8 @@ numbered OCR rows. `pick ID` rechecks the window and the original text pixels
 before clicking. Reinspect after any layout change.
 
 ```powershell
-.\.venv\Scripts\python.exe uibench.py --count 100 --seed 87136
-.\.venv\Scripts\python.exe uibench.py --live --count 8 --seed 90217
+.\.venv\Scripts\python.exe bench/uibench.py --count 100 --seed 87136
+.\.venv\Scripts\python.exe bench/uibench.py --live --count 8 --seed 90217
 ```
 
 Keep the benchmark window in front. Scenes randomize theme, size, placement,
@@ -227,7 +227,7 @@ the expected status word. Latency to click excludes connection setup.
 
 ## Merge decisions
 
-`mergebench.py` scores an original 4x4 numeric slide-and-merge fixture, not a
+`bench/mergebench.py` scores an original 4x4 numeric slide-and-merge fixture, not a
 desktop game. The default makes Gemini Live calls with generated JPEGs, trial
 numbers and a fixed instruction. It never reads the desktop or posts keystrokes.
 Use `--fresh` to isolate each turn; without it a persistent session may stall.
@@ -236,10 +236,10 @@ no API calls or model: it compares thresholded glyphs to the known font at fixed
 grid positions. Its speed is not a claim about unfamiliar UIs or Windows input.
 
 ```powershell
-.\.venv\Scripts\python.exe mergebench.py --fresh --count 10
-.\.venv\Scripts\python.exe mergebench.py --fresh --reader --count 10
-.\.venv\Scripts\python.exe mergebench.py --reflex --count 1000 --seed 1037
-.\.venv\Scripts\python.exe mergebench.py --reflex --play --count 500
+.\.venv\Scripts\python.exe bench/mergebench.py --fresh --count 10
+.\.venv\Scripts\python.exe bench/mergebench.py --fresh --reader --count 10
+.\.venv\Scripts\python.exe bench/mergebench.py --reflex --count 1000 --seed 1037
+.\.venv\Scripts\python.exe bench/mergebench.py --reflex --play --count 500
 ```
 
 Balanced trials reject equal-scoring axes. Opposite arrows tie, so random chance
@@ -254,12 +254,12 @@ The following runs use Gemini quota. Use a new output name for each run; the
 arena and workflow runners refuse to overwrite existing logs.
 
 ```powershell
-.\.venv\Scripts\python.exe arena.py my_split --lead 0 --rounds 2
-.\.venv\Scripts\python.exe arena.py my_ordered --rounds 2
-.\.venv\Scripts\python.exe arena.py my_holdout --held --rounds 5 --seed 936713
-.\.venv\Scripts\python.exe arena.py my_dense --dense --mode paired --rounds 4 --seed 818040
-.\.venv\Scripts\python.exe flowbench.py my_transfer --transfer --seed 314098 --count 10
-.\.venv\Scripts\python.exe mergebench.py --silent --count 16 --seed 9441
+.\.venv\Scripts\python.exe bench/arena.py my_split --lead 0 --rounds 2
+.\.venv\Scripts\python.exe bench/arena.py my_ordered --rounds 2
+.\.venv\Scripts\python.exe bench/arena.py my_holdout --held --rounds 5 --seed 936713
+.\.venv\Scripts\python.exe bench/arena.py my_dense --dense --mode paired --rounds 4 --seed 818040
+.\.venv\Scripts\python.exe bench/flowbench.py my_transfer --transfer --seed 314098 --count 10
+.\.venv\Scripts\python.exe bench/mergebench.py --silent --count 16 --seed 9441
 ```
 
 `--lead` tests separate realtime image and text messages instead of one ordered
@@ -270,7 +270,7 @@ turn. `--silent` acknowledges merge actions without requesting a spoken reply.
 To compare the two feedback paths with real Gemini 4 Live and synthetic screens:
 
 ```powershell
-.\.venv\Scripts\python.exe speedbench.py my_timing --count 3 --seed 654217
+.\.venv\Scripts\python.exe bench/speedbench.py my_timing --count 3 --seed 654217
 ```
 
 Each seed uses two Live sessions in alternating order. The actual video loop,
@@ -282,7 +282,7 @@ three seconds for unwanted extra actions after a successful third selection.
 
 ## Real Windows app benchmark
 
-`appbench.py` opens and closes a new Calculator or Character Map window and
+`bench/appbench.py` opens and closes a new Calculator or Character Map window and
 uses real input. Keep the display unlocked and the window in front. Only the
 keypad or character grid JPEG goes to Gemini 4 Live. The test restricts clicks
 to digits or grid cells, then checks the actual display or selected character.
@@ -290,8 +290,8 @@ It does not press Equals or Copy. Use a new log name per run. `--probe` saves
 the crop locally without calling Gemini. `--scale 3` enlarges the test crop.
 
 ```powershell
-.\.venv\Scripts\python.exe appbench.py calc my_digits --paired --digits 6 --count 6 --seed 389762
-.\.venv\Scripts\python.exe appbench.py map my_grid --scale 3 --count 6 --seed 571062
+.\.venv\Scripts\python.exe bench/appbench.py calc my_digits --paired --digits 6 --count 6 --seed 389762
+.\.venv\Scripts\python.exe bench/appbench.py map my_grid --scale 3 --count 6 --seed 571062
 ```
 
 In fast typed chat, Gemini can use `tap` for 1-8 normalized click pairs on
@@ -306,7 +306,7 @@ button, then checks its name and process at the point before invoking it. A
 single digit also matches its English word. Only group stable button commands
 together. A changed or unavailable control stops the batch without mouse fallback.
 
-`reaction.py` starts a new Windows Calculator, enters unpredictable two-digit
+`bench/reaction.py` starts a new Windows Calculator, enters unpredictable two-digit
 numbers and asks Gemini 4 Live to append their reverse. It sends only the display
 and keypad crops, never the target number as text. Keep Calculator in front.
 `--named` permits only two digit button commands. Without `--persistent`, both
@@ -314,9 +314,9 @@ fixed and adaptive waits are tried per value. Persistent mode uses one Live
 session and adaptive timing. Use fresh output names. Runs consume API quota.
 
 ```powershell
-.\.venv\Scripts\python.exe reaction.py timing_run --named --count 5 --seed 83416
-.\.venv\Scripts\python.exe reaction.py chain_run --named --persistent --low --count 8 --seed 73069
-.\.venv\Scripts\python.exe slip.py live --chat --execute --low-resolution
+.\.venv\Scripts\python.exe bench\reaction.py timing_run --named --count 5 --seed 83416
+.\.venv\Scripts\python.exe bench\reaction.py chain_run --named --persistent --low --count 8 --seed 73069
+.\.venv\Scripts\python.exe nyx/slip.py live --chat --execute --low-resolution
 ```
 
 The optional Live media resolution setting is experimental for dense screens.
@@ -325,7 +325,7 @@ benchmark's isolated display crop unless the experimental stream below is enable
 
 ## Adaptive stream (experimental)
 
-`.\.venv\Scripts\python.exe slip.py live --chat --execute --adaptive-stream`
+`.\.venv\Scripts\python.exe nyx/slip.py live --chat --execute --adaptive-stream`
 enables reduced background frames in fast Gemini 4 Live chat. At each background
 tick it samples motion. Identical samples get a five-second heartbeat; tiny
 changes may wait up to two seconds. Background JPEGs are at most 1720 pixels
@@ -334,5 +334,5 @@ fresh native JPEG. After a large stable change a follow-up can leave before the
 normal 80 ms delay. This is not proof that the app has completed the action.
 Keep the standard launcher for reliability: the experiment missed a selection
 on an unseen workflow. `--low-resolution` is a separate model-side setting.
-Run `.\.venv\Scripts\python.exe speedbench.py my_stream --stream --count 3`
+Run `.\.venv\Scripts\python.exe bench/speedbench.py my_stream --stream --count 3`
 to compare both variants on paired synthetic ultrawide screens using API quota.

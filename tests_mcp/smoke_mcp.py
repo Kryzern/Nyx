@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-sys.path.insert(0, r"F:\Slipstream")
+sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
 import v2_suite as S  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402

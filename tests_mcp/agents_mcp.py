@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, r"F:\Slipstream")
+sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
 import v2_suite as S  # noqa: E402
 
 PY = r"F:\Slipstream\.venv\Scripts\python.exe"

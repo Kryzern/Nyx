@@ -88,7 +88,7 @@ def start_playground() -> bool:
     if not Path(r"C:\Windows\System32\WindowsSandbox.exe").exists():
         print("Windows Sandbox is not installed.")
         return False
-    sys.path.insert(0, str(ROOT))
+    sys.path[:0] = [str(ROOT / "nyx"), str(ROOT / "bench")]
     from slip import KEY_TARGET
     import win32cred
     key = win32cred.CredRead(KEY_TARGET, win32cred.CRED_TYPE_GENERIC)["CredentialBlob"].decode("utf-16-le").strip()

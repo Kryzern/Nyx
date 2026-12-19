@@ -78,9 +78,9 @@ The bar's status works with any client, because it reads Slipstream's own tool l
 ## Connect Slipstream to your agent
 
 ```
-python slip_connect.py claude | agy | codex | cursor | desktop
-python slip_connect.py json            # entry for any other MCP client
-python slip_connect.py remove <client>
+python nyx/slip_connect.py claude | agy | codex | cursor | desktop
+python nyx/slip_connect.py json            # entry for any other MCP client
+python nyx/slip_connect.py remove <client>
 ```
 
 Clients registered this way get `SLIP_MCP_CONFIRM=block`: send, delete, pay and submit are refused. Only the person running the server can change that, through the server's environment.

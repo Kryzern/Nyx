@@ -1,7 +1,7 @@
 """Voice + planner without a mic: a synthesized request plays as speech; the planner must plan
 while Live works, and the form must end up submitted."""
 import os, subprocess, sys, time
-sys.path.insert(0, r"F:\Slipstream")
+sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
 import v2_suite as S  # noqa: E402
 rect = S.main_rect()
 task = S.WebForm(); task.setup(rect)

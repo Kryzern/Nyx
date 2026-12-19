@@ -85,9 +85,9 @@ unseen applications and interruption handling still require separate tests.
 
 ## Typed feedback timing
 
-`speedbench.py` runs the production Gemini 4 Live chat configuration, video
+`bench/speedbench.py` runs the production Gemini 4 Live chat configuration, video
 worker and tool receiver with a synthetic replacement for the desktop. Unlike
-`flowbench.py`, it does not narrow the model's tool schema. It requires only
+`bench/flowbench.py`, it does not narrow the model's tool schema. It requires only
 normalized clicks and stops at the first wrong action or after 15 seconds.
 The hidden fixture reorders three pages and checks project, owner and ticket.
 It records model commands, not Windows input latency.
@@ -106,7 +106,7 @@ completions. These are new layouts of a known workflow, not new applications.
 
 ## Native application checks
 
-`appbench.py` uses real Windows client-area captures, not generated images.
+`bench/appbench.py` uses real Windows client-area captures, not generated images.
 The time starts before capturing the region and ends at matching state readback.
 Connection setup, test resets and speech are excluded. Each trial is a new
 Gemini 4 Live session; the agent sees only the cropped grid and task. The
@@ -128,7 +128,7 @@ were checked offline, not timed in the real-app runs with both tools exposed.
 
 ## Real reactive input
 
-`reaction.py` measures from completion of the random stimulus's input dispatch
+`bench/reaction.py` measures from completion of the random stimulus's input dispatch
 through verified display readback. The next number is not in the prompt.
 Each decision selects two buttons; the benchmark performs setup and scoring.
 No home desktop imagery is used. The display crop is resized above the keypad.
@@ -162,7 +162,7 @@ a low-motion desktop, full JPEGs totalled 6,190,594 bytes, versus 772,035
 for adaptive background only (10 skipped). This excludes ordered images,
 protocol overhead and token accounting; it is not a quota or billing metric.
 
-`speedbench.py --stream` compares two fast chat paths, with the same synthetic
+`bench/speedbench.py --stream` compares two fast chat paths, with the same synthetic
 1200x750 app placed on a 3440x1440 canvas, not real app capture. `stream_pair`
 used the initial conservative 3% change threshold; both arms completed 4/4.
 After tuning to 0.6%, `stream_fresh` (seeds 715628-32) had median recorded
@@ -174,7 +174,7 @@ last action. No demonstrated end-to-end speedup; adaptive streaming is opt-in.
 
 ## Known-path navigation
 
-`pathbench.py` uses one synthetic Win32 app with six real BUTTON controls.
+`bench/pathbench.py` uses one synthetic Win32 app with six real BUTTON controls.
 It shuffles labels on each page and records WM_COMMAND receipt time. All three
 labels are specified in advance; this does not test discovering a route.
 The timer starts after connection and stops at the third receipt, excluding

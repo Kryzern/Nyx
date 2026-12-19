@@ -1,7 +1,7 @@
 """Request for another app than the target window: the brain must switch/open it.
 usage: wrong_window.py haiku|live"""
 import json, subprocess, sys, time
-sys.path.insert(0, r"F:\Slipstream")
+sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
 import v2_suite as S  # noqa: E402
 import win32gui
 

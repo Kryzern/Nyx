@@ -5,7 +5,7 @@ rem Usage: Run2048.cmd [repeats]     (default 1)
 cd /d "%~dp0"
 set REPEATS=%1
 if "%REPEATS%"=="" set REPEATS=1
-.venv\Scripts\python.exe v2_suite.py --only game-2048-128 --repeats %REPEATS% --label run2048
+.venv\Scripts\python.exe bench\v2_suite.py --only game-2048-128 --repeats %REPEATS% --label run2048
 echo.
 echo Results are in results\v2_suite.jsonl (label run2048).
 pause

@@ -42,7 +42,7 @@
       "prefix": "deepseek",
       "cmd": [
         "{python}",
-        "{root}/api_brain.py",
+        "{root}/nyx/api_brain.py",
         "--goal",
         "{goal}",
         "--window",

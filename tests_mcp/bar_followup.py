@@ -1,7 +1,7 @@
 """Two requests through the bar's path on one window: 'haiku: <part 1>' then a short
 follow-up with no prefix. The follow-up must stay on Haiku and know the first request."""
 import json, subprocess, sys, time
-sys.path.insert(0, r"F:\Slipstream")
+sys.path[:0] = [r"F:\Slipstream\nyx", r"F:\Slipstream\bench", r"F:\Slipstream\tests"]
 import v2_suite as S  # noqa: E402
 
 def ask(hwnd, rect, goal):

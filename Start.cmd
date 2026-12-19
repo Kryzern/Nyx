@@ -5,8 +5,8 @@ echo P = preview only, E = allow real desktop actions, Q = quit.
 choice /c PEQ
 if errorlevel 3 exit /b
 if errorlevel 2 (
-  .venv\Scripts\python.exe slip.py live --chat --execute
+  .venv\Scripts\python.exe nyx\slip.py live --chat --execute
 ) else (
-  .venv\Scripts\python.exe slip.py live --chat
+  .venv\Scripts\python.exe nyx\slip.py live --chat
 )
 pause
