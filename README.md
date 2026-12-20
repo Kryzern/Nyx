@@ -27,7 +27,7 @@
 </p>
 
 > [!WARNING]
-> **Work in progress / experimental preview.** Nyx drives your real Windows apps and is under active development — things can still miss or break on unfamiliar UIs. Keep <kbd>F12</kbd> (or moving your mouse) handy to stop a run anytime.
+> **Work in progress / experimental preview.** Nyx drives your real Windows apps and is under active development, things can still miss or break on unfamiliar UIs. Keep <kbd>F12</kbd> (or moving your mouse) handy to stop a run anytime. By using this app you acknowledge the risks of AI controlled computer-use. I am not liable for any damage caused to your system.
 
 <table>
   <tr>
