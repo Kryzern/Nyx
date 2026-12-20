@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -88,11 +89,54 @@ def config() -> dict[str, Any]:
         return DEFAULT
 
 
+def _has_api_key(env_name: str) -> bool:
+    try:
+        from api_brain import find_api_key
+        return bool(find_api_key(env_name))
+    except Exception:
+        return bool(os.environ.get(env_name, "").strip())
+
+
+def _driver_available(spec: dict[str, Any]) -> bool:
+    """Only show a brain in /settings if its API key or backing CLI is actually present."""
+    cmd = [str(x) for x in (spec.get("cmd") or [])]
+    if not cmd:
+        return False
+    if any("api_brain.py" in a for a in cmd):
+        key_env = "FIREWORKS_API_KEY"
+        for i, a in enumerate(cmd):
+            if a == "--key-env" and i + 1 < len(cmd):
+                key_env = cmd[i + 1]
+                break
+        return _has_api_key(key_env)
+    exe = cmd[0]
+    if exe.startswith("{"):
+        return True
+    return shutil.which(exe) is not None
+
+
+def _planner_available(spec: dict[str, Any]) -> bool:
+    if spec.get("claude_model"):
+        return shutil.which("claude") is not None
+    cmd = [str(x) for x in (spec.get("cmd") or [])]
+    return bool(cmd) and (cmd[0].startswith("{") or shutil.which(cmd[0]) is not None)
+
+
 def options() -> list[str]:
-    """Every choice for the Brain setting, in order. The first is the default."""
+    """Every available choice for the Brain setting, in order. Only includes brains whose keys/CLIs exist."""
     cfg = config()
-    return ([LIVE, LIVE1] + list(cfg["drivers"])
-            + [f"Live + {p} planner" for p in cfg["planners"]])
+    avail_drivers = [n for n, s in cfg["drivers"].items() if _driver_available(s)]
+    avail_planners = [n for n, s in cfg["planners"].items() if _planner_available(s)]
+    return ([LIVE, LIVE1] + avail_drivers
+            + [f"Live + {p} planner" for p in avail_planners])
+
+
+def write_options() -> list[str]:
+    opts = options()
+    p = ROOT / "results" / "brain_options.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(opts), encoding="utf-8")
+    return opts
 
 
 def saved_choice() -> str:
@@ -261,3 +305,8 @@ def run_driver(name: str, goal: str, window: int, *, confirm: str = "block",
                 "calls": acts, "total_tokens": tokens, "cost_usd": cost, "seconds": wall, "steps": steps}
     return {"status": "done" if done else "unverified", "answer": answer[:800], "brain": name,
             "calls": acts, "total_tokens": tokens, "cost_usd": cost, "seconds": wall, "steps": steps}
+
+
+if __name__ == "__main__":
+    if "--write-options" in sys.argv:
+        print(json.dumps(write_options()))

@@ -106,6 +106,39 @@ struct Shared {
     warm: Option<(isize, Child)>,
 }
 
+const KEY_SLOTS: &[(&str, &str, &str)] = &[
+    ("Gemini key", "Nyx/Gemini", "GEMINI_API_KEY"),
+    ("OpenAI key", "Nyx/OpenAI", "OPENAI_API_KEY"),
+    ("Fireworks key", "Nyx/Fireworks", "FIREWORKS_API_KEY"),
+    ("OpenRouter key", "Nyx/OpenRouter", "OPENROUTER_API_KEY"),
+];
+
+fn has_cred(target: &str, env_var: &str) -> bool {
+    if std::env::var(env_var).map(|v| !v.trim().is_empty()).unwrap_or(false) {
+        return true;
+    }
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new("cmdkey");
+    cmd.args(["/list", target]).creation_flags(0x0800_0000);
+    if let Ok(out) = cmd.output() {
+        let s = String::from_utf8_lossy(&out.stdout);
+        return s.contains(target);
+    }
+    false
+}
+
+fn save_cred(target: &str, value: &str) {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new("cmdkey");
+    cmd.creation_flags(0x0800_0000);
+    if value.trim().is_empty() {
+        cmd.args(["/delete", target]);
+    } else {
+        cmd.args([&format!("/generic:{target}"), "/user:nyx", &format!("/pass:{}", value.trim())]);
+    }
+    let _ = cmd.output();
+}
+
 struct App {
     hwnd: HWND,
     gfx: Gfx,
@@ -126,7 +159,10 @@ struct App {
     // /settings: device lists, current picks, and clickable rows (rect, 0=mic 1=speaker, name).
     settings: Option<(Vec<String>, Vec<String>, String, String, String)>,
     settings_rows: Vec<(Rect, u8, String)>,   // (row rect, kind, "" = next / "<" = previous)
-    brain: String,                            // "" = Gemini Live, "Haiku" = Claude Code driving Nyx
+    settings_scroll: usize,
+    editing_key: Option<usize>,
+    key_saved: [bool; 4],
+    brain: String,                            // "" = Gemini Live, or a keyed brain from brains.json
     perms: String,                            // "" = Ask (3 s countdown), "Never", "Go ahead", "Bypass" (perms.py)
     devices: Arc<Mutex<(Vec<String>, Vec<String>)>>,
     target: Option<HWND>,
@@ -647,27 +683,58 @@ impl App {
         });
     }
 
+    fn refresh_key_status(&mut self) {
+        for (i, (_, target, env_var)) in KEY_SLOTS.iter().enumerate() {
+            self.key_saved[i] = has_cred(target, env_var);
+        }
+        let py = self.python_exe();
+        let root = self.root_dir.clone();
+        std::thread::spawn(move || {
+            use std::os::windows::process::CommandExt;
+            let mut cmd = Command::new(py);
+            cmd.current_dir(&root).args(["nyx\\brains.py", "--write-options"]).creation_flags(0x0800_0000);
+            let _ = cmd.output();
+        });
+    }
+
     fn open_settings(&mut self) {
         let cur: serde_json::Value = std::fs::read_to_string(self.settings_path()).ok()
             .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::json!({}));
         let get = |k: &str| cur.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
         self.settings = Some((Vec::new(), Vec::new(), get("mic"), get("speaker"), get("voice")));
+        self.settings_scroll = 0;
+        self.editing_key = None;
         self.brain = get("brain");
         self.perms = perms_label(&get("permissions")).to_string();
         self.refresh_devices();
+        self.refresh_key_status();
     }
 
     /// Step a setting to the next (or previous) choice; "" in the list is the default.
     fn cycle_setting(&mut self, kind: u8, back: bool) {
+        if kind >= 10 {
+            let idx = (kind - 10) as usize;
+            if idx < KEY_SLOTS.len() {
+                self.editing_key = Some(idx);
+                self.input.clear();
+                self.editing = true;
+                self.allow_focus(true);
+                unsafe {
+                    let _ = SetForegroundWindow(self.hwnd);
+                    let _ = SetFocus(Some(self.hwnd));
+                }
+            }
+            return;
+        }
         let (mics, spk) = self.devices.lock().unwrap().clone();
         let voices: Vec<String> = VOICES.iter().map(|s| s.to_string()).collect();
         let Some(st) = self.settings.as_ref() else { return };
-        // Choices come from brains.json via results/brain_options.json (written by the agent at
-        // start); the first entry is Gemini Live, which is the default ("").
+        // Choices come from brains.json via results/brain_options.json (filtered to available keys/CLIs);
+        // the first entry is Gemini Live, which is the default ("").
         let brains: Vec<String> = std::fs::read_to_string(self.root_dir.join("results").join("brain_options.json")).ok()
             .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
             .map(|v| v.into_iter().skip(1).collect())
-            .unwrap_or_else(|| vec!["Haiku".to_string()]);
+            .unwrap_or_default();
         let (list, cur) = match kind { 0 => (mics, st.2.clone()), 1 => (spk, st.3.clone()), 3 => (brains, self.brain.clone()), 4 => (vec!["Never".to_string(), "Go ahead".to_string(), "Bypass".to_string()], self.perms.clone()),
                                        _ => (voices, st.4.clone()) };
         let mut all = vec![String::new()];
@@ -696,6 +763,15 @@ impl App {
     }
 
     fn submit(&mut self) {
+        if let Some(ki) = self.editing_key.take() {
+            let val = self.input.trim().to_string();
+            self.input.clear();
+            if let Some((_, target, _)) = KEY_SLOTS.get(ki) {
+                save_cred(target, &val);
+            }
+            self.refresh_key_status();
+            return;
+        }
         let goal = self.input.trim().to_string();
         if goal.eq_ignore_ascii_case("/settings") {
             self.input.clear();
@@ -986,9 +1062,14 @@ impl App {
         let right_reserve = if state == HudState::Working || voice_on { 118.0 } else { 84.0 };
         let input_max_w = PILL_W - 20.0 - right_reserve;
 
-        // Measure wrapped input height for downward expansion
-        let input_layout = if state == HudState::Idle && !voice_on && !self.input.is_empty() {
-            self.gfx.layout_text(&self.input, &self.gfx.fonts.input, input_max_w, 96.0).ok()
+        // Measure wrapped input height for downward expansion (masked as dots when entering an API key)
+        let shown_input: String = if self.editing_key.is_some() {
+            "\u{2022}".repeat(self.input.chars().count().min(36))
+        } else {
+            self.input.clone()
+        };
+        let input_layout = if state == HudState::Idle && !voice_on && !shown_input.is_empty() {
+            self.gfx.layout_text(&shown_input, &self.gfx.fonts.input, input_max_w, 96.0).ok()
         } else {
             None
         };
@@ -1027,22 +1108,43 @@ impl App {
         let caption = if self.settings.is_some() { String::new() } else { caption };
         self.settings_rows.clear();
         let mut settings_heads: Vec<(f32, &'static str)> = Vec::new();
-        let mut settings_vals: Vec<(f32, &'static str, String)> = Vec::new();
+        let mut settings_vals: Vec<(f32, &'static str, String, bool)> = Vec::new();
         let brain_now = self.brain.clone();
         let perms_now = self.perms.clone();
+        let key_saved_now = self.key_saved;
+        let editing_key_now = self.editing_key;
+        let scroll_now = self.settings_scroll;
         if let Some((_, _, mic, sp, vo)) = &self.settings {
+            let mut all_rows: Vec<(u8, &'static str, String, bool)> = vec![
+                (0u8, "Microphone", if mic.is_empty() { "Windows default".into() } else { mic.clone() }, false),
+                (1u8, "Speaker", if sp.is_empty() { "Windows default".into() } else { sp.clone() }, false),
+                (2u8, "Voice", if vo.is_empty() { "Default voice".into() } else { vo.clone() }, false),
+                (3u8, "Brain", if brain_now.is_empty() { "Gemini Live".into() } else { brain_now.clone() }, false),
+                (4u8, "Permissions", if perms_now.is_empty() { "Ask".into() } else { perms_now.clone() }, false),
+            ];
+            for (ki, (label, _, _)) in KEY_SLOTS.iter().enumerate() {
+                let status = if editing_key_now == Some(ki) {
+                    "Type or paste above, press Enter…".to_string()
+                } else if key_saved_now[ki] {
+                    "Saved  \u{00B7}  click to update".to_string()
+                } else {
+                    "Not set  \u{00B7}  click to add".to_string()
+                };
+                all_rows.push((10u8 + ki as u8, label, status, true));
+            }
+            let max_vis = 5usize;
+            let start = scroll_now.min(all_rows.len().saturating_sub(max_vis));
             let mut y = cap_y + 14.0;
-            for (kind, head, cur, dflt) in [(0u8, "Microphone", mic, "Windows default"),
-                                            (1u8, "Speaker", sp, "Windows default"),
-                                            (2u8, "Voice", vo, "Default voice"),
-                                            (3u8, "Brain", &brain_now, "Gemini Live"),
-                                            (4u8, "Permissions", &perms_now, "Ask")] {
+            for (kind, head, shown, is_key) in all_rows.into_iter().skip(start).take(max_vis) {
                 let row = Rect::new(pill_x + 12.0, y, PILL_W - 24.0, 40.0);
-                self.settings_rows.push((Rect::new(row.x + row.w - 44.0, y, 44.0, 40.0), kind, String::new()));
-                self.settings_rows.push((Rect::new(row.x + 150.0, y, 44.0, 40.0), kind, "<".into()));
-                self.settings_rows.push((Rect::new(row.x + 194.0, y, row.w - 238.0, 40.0), kind, String::new()));
-                let shown = if cur.is_empty() { dflt.to_string() } else { cur.clone() };
-                settings_vals.push((y, head, shown));
+                if is_key {
+                    self.settings_rows.push((Rect::new(row.x + 150.0, y, row.w - 150.0, 40.0), kind, String::new()));
+                } else {
+                    self.settings_rows.push((Rect::new(row.x + row.w - 44.0, y, 44.0, 40.0), kind, String::new()));
+                    self.settings_rows.push((Rect::new(row.x + 150.0, y, 44.0, 40.0), kind, "<".into()));
+                    self.settings_rows.push((Rect::new(row.x + 194.0, y, row.w - 238.0, 40.0), kind, String::new()));
+                }
+                settings_vals.push((y, head, shown, is_key));
                 let _ = settings_heads.len();
                 y += 46.0;
             }
@@ -1228,7 +1330,11 @@ impl App {
                         g.fill_round(Rect::new(cx, cy, 2.0, 17.0), 1.0, Color::rgba(0.69, 0.80, 1.0, caret_a));
                     }
                 } else {
-                    let hint = if editing {
+                    let hint_owned: String;
+                    let hint = if let Some(ki) = editing_key_now {
+                        hint_owned = format!("Paste {} and press Enter (empty clears)…", KEY_SLOTS[ki].0);
+                        hint_owned.as_str()
+                    } else if editing {
                         "Type a task and press Enter…"
                     } else {
                         if hotkey_f8() { "Ask Nyx…  (F8 · Shift+F8 or the mic to talk)" } else { "Ask Nyx…  (Ctrl+Space · Ctrl+Shift+Space or the mic to talk)" }
@@ -1312,31 +1418,43 @@ impl App {
             if settings_cur.is_some() {
                 let n = settings_vals.len();
                 let tint = [0.69f32, 0.80, 1.0];
-                for (i, (y, head, shown)) in settings_vals.iter().enumerate() {
+                for (i, (y, head, shown, is_key)) in settings_vals.iter().enumerate() {
                     let row = Rect::new(cap_rect.x + 12.0, *y, cap_rect.w - 24.0, 40.0);
-                    // Label: quiet, left. Value: a small glass pill with its own sheen and rim.
                     g.draw_text(head, &g.fonts.status, Rect::new(row.x + 10.0, row.y, 136.0, row.h),
                         Color::rgba(0.62, 0.65, 0.73, 1.0));
                     let pill = Rect::new(row.x + 150.0, row.y + 4.0, row.w - 150.0, 32.0);
                     g.fill_round(Rect::new(pill.x, pill.y + 2.0, pill.w, pill.h), 16.0, Color::rgba(0.0, 0.0, 0.0, 0.22));
                     g.fill_round(pill, 16.0, Color::rgba(1.0, 1.0, 1.0, 0.055));
-                    g.fill_round(Rect::new(pill.x + 1.0, pill.y + 1.0, pill.w - 2.0, pill.h * 0.5), 15.0, Color::rgba(1.0, 1.0, 1.0, 0.035));
                     g.stroke_round(pill, 16.0, 1.0, Color::rgba(1.0, 1.0, 1.0, 0.11));
-                    g.fill_round(Rect::new(pill.x + 18.0, pill.y + 1.0, pill.w - 36.0, 1.0), 0.5, Color::rgba(1.0, 1.0, 1.0, 0.20));
-                    // Chevrons as small round glass buttons in the orb's tint.
-                    for (cx, glyph) in [(pill.x + 17.0, "\u{E76B}"), (pill.x + pill.w - 17.0, "\u{E76C}")] {
-                        g.fill_ellipse(cx, pill.y + pill.h * 0.5, 11.0, 11.0, Color::rgba(tint[0], tint[1], tint[2], 0.10));
-                        g.stroke_ellipse(cx, pill.y + pill.h * 0.5, 11.0, 11.0, 1.0, Color::rgba(tint[0], tint[1], tint[2], 0.30));
-                        g.draw_text(glyph, &g.fonts.icon, Rect::new(cx - 12.0, pill.y, 24.0, pill.h),
-                            Color::rgba(tint[0], tint[1], tint[2], 0.95));
+                    if !*is_key {
+                        for (cx, glyph) in [(pill.x + 17.0, "\u{E76B}"), (pill.x + pill.w - 17.0, "\u{E76C}")] {
+                            g.fill_ellipse(cx, pill.y + pill.h * 0.5, 11.0, 11.0, Color::rgba(tint[0], tint[1], tint[2], 0.10));
+                            g.stroke_ellipse(cx, pill.y + pill.h * 0.5, 11.0, 11.0, 1.0, Color::rgba(tint[0], tint[1], tint[2], 0.30));
+                            g.draw_text(glyph, &g.fonts.icon, Rect::new(cx - 12.0, pill.y, 24.0, pill.h),
+                                Color::rgba(tint[0], tint[1], tint[2], 0.95));
+                        }
+                        g.draw_text(shown, &g.fonts.center, Rect::new(pill.x + 32.0, pill.y, pill.w - 64.0, pill.h),
+                            Color::rgba(0.95, 0.96, 1.0, 1.0));
+                    } else {
+                        let col = if shown.starts_with("Saved") {
+                            Color::rgba(0.60, 0.87, 0.71, 1.0)
+                        } else if shown.starts_with("Type") {
+                            Color::rgba(tint[0], tint[1], tint[2], 1.0)
+                        } else {
+                            Color::rgba(0.65, 0.68, 0.76, 1.0)
+                        };
+                        g.draw_text(shown, &g.fonts.center, Rect::new(pill.x + 14.0, pill.y, pill.w - 28.0, pill.h), col);
                     }
-                    g.draw_text(shown, &g.fonts.center, Rect::new(pill.x + 32.0, pill.y, pill.w - 64.0, pill.h),
-                        Color::rgba(0.95, 0.96, 1.0, 1.0));
                     if i + 1 < n {
                         g.fill_round(Rect::new(row.x + 10.0, row.y + 43.0, row.w - 20.0, 1.0), 0.5, Color::rgba(1.0, 1.0, 1.0, 0.045));
                     }
                 }
-                g.draw_text("Esc to close  \u{00B7}  applies to the next request  \u{00B7}  voice always talks through Live", &g.fonts.small,
+                let foot = if scroll_now == 0 {
+                    "Scroll down for API keys (BYOK)  \u{00B7}  Esc to close"
+                } else {
+                    "Scroll up for devices & Brain  \u{00B7}  Click a key to set/clear  \u{00B7}  Esc to close"
+                };
+                g.draw_text(foot, &g.fonts.small,
                     Rect::new(cap_rect.x + 20.0, cap_rect.y + cap_rect.h - 30.0, cap_rect.w - 40.0, 22.0), Color::rgba(0.52, 0.55, 0.62, 1.0));
             }
             // Answer card: headline, key fact pill, short detail, Copy.
@@ -1406,6 +1524,19 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 SetCursor(Some(cur));
             }
             LRESULT(1)
+        }
+        WM_MOUSEWHEEL => {
+            if app.settings.is_some() {
+                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
+                let max_scroll = (5 + KEY_SLOTS.len()).saturating_sub(5);
+                if delta < 0 {
+                    app.settings_scroll = (app.settings_scroll + 1).min(max_scroll);
+                } else if delta > 0 {
+                    app.settings_scroll = app.settings_scroll.saturating_sub(1);
+                }
+                app.render();
+            }
+            LRESULT(0)
         }
         WM_LBUTTONDOWN => {
             let scale = app.dpi / 96.0;
@@ -1602,6 +1733,9 @@ fn main() -> windows::core::Result<()> {
             rgn_key: Vec::new(),
             duck_until: None,
             settings: None,
+            settings_scroll: 0,
+            editing_key: None,
+            key_saved: [false; 4],
             brain: String::new(),
             perms: String::new(),
             settings_rows: Vec::new(),

@@ -80,14 +80,69 @@ def log(msg: str) -> None:
         f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
 
 
-def api_key(env: str) -> str:
+_CRED_MAP = {
+    "GEMINI_API_KEY": "Nyx/Gemini",
+    "GOOGLE_API_KEY": "Nyx/Gemini",
+    "OPENAI_API_KEY": "Nyx/OpenAI",
+    "FIREWORKS_API_KEY": "Nyx/Fireworks",
+    "OPENROUTER_API_KEY": "Nyx/OpenRouter",
+    "ANTHROPIC_API_KEY": "Nyx/Anthropic",
+}
+
+
+def read_win_cred(target: str) -> str:
+    """Read a generic password from Windows Credential Manager (fast ctypes, no subprocess)."""
+    if sys.platform != "win32" or not target:
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class CREDENTIAL(ctypes.Structure):
+            _fields_ = [
+                ("Flags", wintypes.DWORD), ("Type", wintypes.DWORD),
+                ("TargetName", wintypes.LPWSTR), ("Comment", wintypes.LPWSTR),
+                ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD),
+                ("CredentialBlob", ctypes.POINTER(ctypes.c_byte)), ("Persist", wintypes.DWORD),
+                ("AttributeCount", wintypes.DWORD), ("Attributes", ctypes.c_void_p),
+                ("TargetAlias", wintypes.LPWSTR), ("UserName", wintypes.LPWSTR),
+            ]
+        adv = ctypes.windll.advapi32
+        adv.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.POINTER(CREDENTIAL))]
+        adv.CredReadW.restype = wintypes.BOOL
+        adv.CredFree.argtypes = [ctypes.c_void_p]
+        p = ctypes.POINTER(CREDENTIAL)()
+        if not adv.CredReadW(target, 1, 0, ctypes.byref(p)):
+            return ""
+        try:
+            n = p.contents.CredentialBlobSize
+            raw = ctypes.string_at(p.contents.CredentialBlob, n)
+            return raw.decode("utf-16-le", errors="ignore").strip("\x00").strip()
+        finally:
+            adv.CredFree(p)
+    except Exception:
+        return ""
+
+
+def find_api_key(env: str) -> str:
     key = os.environ.get(env, "").strip()
+    if key:
+        return key
+    cred = _CRED_MAP.get(env.upper())
+    if cred:
+        key = read_win_cred(cred)
+        if key:
+            return key
+    p = ROOT / ".secrets" / f"{env.lower()}.key"
+    if p.exists():
+        return p.read_text(encoding="utf-8").strip()
+    return ""
+
+
+def api_key(env: str) -> str:
+    key = find_api_key(env)
     if not key:
-        p = ROOT / ".secrets" / f"{env.lower()}.key"
-        if p.exists():
-            key = p.read_text(encoding="utf-8").strip()
-    if not key:
-        raise SystemExit(f"no API key: set {env} or write it to {ROOT / '.secrets' / (env.lower() + '.key')}")
+        raise SystemExit(f"no API key: set {env} (or add it in /settings)")
     return key
 
 

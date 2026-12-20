@@ -55,8 +55,56 @@
         "{confirm}",
         "--model",
         "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast",
+        "--key-env",
+        "FIREWORKS_API_KEY",
         "--reasoning-effort",
         "medium"
+      ]
+    },
+    "OpenAI": {
+      "prefix": "openai",
+      "cmd": [
+        "{python}",
+        "{root}/nyx/api_brain.py",
+        "--goal",
+        "{goal}",
+        "--window",
+        "{window}",
+        "--sandbox",
+        "{sandbox}",
+        "--context",
+        "{context}",
+        "--confirm",
+        "{confirm}",
+        "--base-url",
+        "https://api.openai.com/v1",
+        "--model",
+        "gpt-4o",
+        "--key-env",
+        "OPENAI_API_KEY"
+      ]
+    },
+    "OpenRouter": {
+      "prefix": "openrouter",
+      "cmd": [
+        "{python}",
+        "{root}/nyx/api_brain.py",
+        "--goal",
+        "{goal}",
+        "--window",
+        "{window}",
+        "--sandbox",
+        "{sandbox}",
+        "--context",
+        "{context}",
+        "--confirm",
+        "{confirm}",
+        "--base-url",
+        "https://openrouter.ai/api/v1",
+        "--model",
+        "anthropic/claude-haiku-4.5",
+        "--key-env",
+        "OPENROUTER_API_KEY"
       ]
     }
   },
