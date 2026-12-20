@@ -107,10 +107,16 @@ pub struct Gfx {
 fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {
     let mut code = None;
     let mut errors = None;
+    // NYX_BAR_LOOK=glass: the old refracting glass bar. Default: slate (12-19).
+    let src = if std::env::var("NYX_BAR_LOOK").map(|v| v == "glass").unwrap_or(false) {
+        SHADER.to_string()
+    } else {
+        format!("#define SLATE 1\n{}", SHADER)
+    };
     let r = unsafe {
         D3DCompile(
-            SHADER.as_ptr() as *const _,
-            SHADER.len(),
+            src.as_ptr() as *const _,
+            src.len(),
             s!("hud.hlsl"),
             None,
             None,
@@ -140,6 +146,13 @@ fn blob_bytes(b: &ID3DBlob) -> &[u8] {
 
 // Nocturne's UI face (assets/instrument.ttf, Instrument Sans), embedded and loaded privately.
 const NOCTURNE_FONT: &[u8] = include_bytes!("../assets/instrument.ttf");
+// 12-19: Geist (OFL, assets/GEIST-LICENSE.txt) is the bar's type, as in the launch film.
+// NYX_BAR_FONT=instrument: the old Instrument Sans.
+const GEIST_FONT: &[u8] = include_bytes!("../assets/geist.ttf");
+
+fn use_geist() -> bool {
+    std::env::var("NYX_BAR_FONT").map(|v| v != "instrument").unwrap_or(true)
+}
 
 fn nocturne_collection(dw: &IDWriteFactory) -> Result<IDWriteFontCollection> {
     unsafe {
@@ -148,8 +161,8 @@ fn nocturne_collection(dw: &IDWriteFactory) -> Result<IDWriteFontCollection> {
         f5.RegisterFontFileLoader(&loader)?;
         let file = loader.CreateInMemoryFontFileReference(
             &f5,
-            NOCTURNE_FONT.as_ptr() as *const _,
-            NOCTURNE_FONT.len() as u32,
+            if use_geist() { GEIST_FONT.as_ptr() } else { NOCTURNE_FONT.as_ptr() } as *const _,
+            if use_geist() { GEIST_FONT.len() } else { NOCTURNE_FONT.len() } as u32,
             None,
         )?;
         let builder: IDWriteFontSetBuilder1 = f5.CreateFontSetBuilder()?.cast()?;
@@ -163,7 +176,7 @@ fn nocturne_collection(dw: &IDWriteFactory) -> Result<IDWriteFontCollection> {
 fn nocturne_format(dw: &IDWriteFactory, coll: &IDWriteFontCollection, weight: DWRITE_FONT_WEIGHT, size: f32, wrap: bool) -> Result<IDWriteTextFormat> {
     let fmt = unsafe {
         dw.CreateTextFormat(
-            &HSTRING::from("Instrument Sans"),
+            &HSTRING::from(if use_geist() { "Geist" } else { "Instrument Sans" }),
             coll,
             weight,
             DWRITE_FONT_STYLE_NORMAL,

@@ -26,14 +26,17 @@
   <a href="#building-from-source">Building</a>
 </p>
 
+> [!WARNING]
+> **Work in progress / experimental preview.** Nyx drives your real Windows apps and is under active development — things can still miss or break on unfamiliar UIs. Keep <kbd>F12</kbd> (or moving your mouse) handy to stop a run anytime.
+
 <table>
   <tr>
-    <td><img src="docs/blender.jpg" alt="Blender after Nyx deleted the default cube and added a monkey head"></td>
-    <td><img src="docs/excalidraw.jpg" alt="A transformer flowchart Nyx made in Excalidraw from one sentence"></td>
+    <td><img src="docs/demo_form.webp" alt="Nyx filling a contact form in 1x real time using its virtual cursor"></td>
+    <td><img src="docs/demo_2048.webp" alt="Nyx playing 2048 in 1x real time until hitting 300+ points"></td>
   </tr>
   <tr>
-    <td align="center"><sub>"Delete the cube and add a monkey head." Two actions, about 10 s.</sub></td>
-    <td align="center"><sub>"Make a flow chart explaining how a transformer works." One action, 7.6 s.</sub></td>
+    <td align="center"><sub>Filling a contact form with its virtual cursor (1× real time).</sub></td>
+    <td align="center"><sub>Playing 2048 to 300+ points and checking the screen before done (1× real time).</sub></td>
   </tr>
 </table>
 

@@ -3007,7 +3007,19 @@ class StreamAgent:
                         await asyncio.to_thread(bg_input.wheel, self.root, spot, -max(6, (b - t_) // 110))
                         await asyncio.sleep(0.35)
                 await asyncio.to_thread(bg_input.move, self.root, spot)
-                if os.environ.get("SLIP_PASTE_SPOT", "1") != "0" and not getattr(self.desk, "background", False):
+                if (getattr(self.desk, "background", False) and os.environ.get("SLIP_PASTE_CLICK", "1") != "0"
+                        and os.environ.get("SLIP_PASTE_SPOT", "1") != "0"):
+                    # Background run: a posted click on the free spot gives the canvas focus.
+                    await asyncio.to_thread(bg_input.click, self.root, spot)
+                    await asyncio.sleep(0.15)
+                elif (os.environ.get("SLIP_PASTE_VIRTUAL", "1") != "0" and getattr(self.desk, "virtual_pointer", False)
+                        and os.environ.get("SLIP_PASTE_SPOT", "1") != "0"):
+                    # 12-19: the real SendInput below moved the user's own cursor while Nyx worked
+                    # with its virtual one. Use Nyx's cursor, like every other click it makes.
+                    op = "clickpx" if os.environ.get("SLIP_PASTE_CLICK", "1") != "0" else "movepx"
+                    await asyncio.to_thread(self.desk._virtual_mouse, op, *spot)
+                    await asyncio.sleep(0.15)
+                elif os.environ.get("SLIP_PASTE_SPOT", "1") != "0" and not getattr(self.desk, "background", False):
                     from v2_runtime import _mouse_events, _send_input
                     # 12-19 (4K filming): at 2x zoom the welcome menu filled the board and the
                     # keyboard focus sat on its "Sign up" item; Excalidraw dropped every paste.

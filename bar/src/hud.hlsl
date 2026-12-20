@@ -90,6 +90,16 @@ float4 renderGlassPanel(float2 px, float4 box, float rad, float darkStrength, fl
 
     float3 obsidian = float3(0.060, 0.062, 0.074);
     float3 col = obsidian;
+#ifdef SLATE
+    // Nocturne matte slate gray (#151518) + subtle grain + crisp 1px edge (#27272b),
+    // matching nocturne-native/src/optics.wgsl (no bubble rim, no rainbow split, no thick sheen).
+    col = float3(0.082, 0.082, 0.094) + nGrain(floor(px)) * 0.021;
+    float edgeLine = smoothstep(1.45, 0.45, depth);
+    float top = saturate(-nrm.y);
+    col += (float3(0.071, 0.071, 0.075) + 0.019 * top) * edgeLine;
+    float a = cov * 0.985;
+    return float4(col * a, a);
+#else
     if (uBackInfo.z > 0.5)
     {
         float2 sp = px - nrm * bend * 30.0 * uScale;
@@ -125,6 +135,7 @@ float4 renderGlassPanel(float2 px, float4 box, float rad, float darkStrength, fl
 
     float a = cov * 0.96;
     return float4(col * a, a);
+#endif
 }
 
 // Working: a light sweep across the bar and the orb's particles travelling round its rim.

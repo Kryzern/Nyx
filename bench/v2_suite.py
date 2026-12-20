@@ -57,6 +57,8 @@ def chrome_geometry(rect) -> list[str]:
         fw, fh = min(fw, sw), min(fh, sh)
         k = float(os.environ.get("SLIP_CHROME_SCALE") or 1)  # Chrome reads these in its own scaled units
         x, y = rect[0] + (sw - fw) // 2, rect[1] + (sh - fh) // 2
+        if os.environ.get("SLIP_CHROME_TOP"):           # filming: room for the Nyx bar above it
+            y = rect[1] + int(os.environ["SLIP_CHROME_TOP"])
         return [f"--window-position={int(x / k)},{int(y / k)}", f"--window-size={int(fw / k)},{int(fh / k)}"]
     w = min(1500, sw - 40)
     # Portrait screens (the sandbox on monitor 2): use the height. Live (Krillion): at 1150 px

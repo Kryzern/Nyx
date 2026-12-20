@@ -16,17 +16,28 @@ import win32process
 from PIL import Image, ImageDraw, ImageFilter
 
 
-SIZE = 320
+import os
+
+# Filming switches (12-19 launch video): SLIP_CURSOR_SCALE draws the cursor bigger (2 on a 4K
+# screen at 100%), SLIP_CURSOR_GLIDE slows its glides, and with a glide set the cursor arrives
+# before it clicks, so the page never reacts ahead of it.
+K = max(1.0, float(os.environ.get("SLIP_CURSOR_SCALE") or 1))
+GLIDE = max(1.0, float(os.environ.get("SLIP_CURSOR_GLIDE") or 1))
+# SLIP_CURSOR_RAISE (default on): put the cursor back on top each time it appears, so another
+# always-on-top window (a pinned app, a recorder's frame) can never cover it.
+RAISE = os.environ.get("SLIP_CURSOR_RAISE", "1") != "0"
+SIZE = round(320 * K)
 TIP = SIZE // 2
-STAMP = 72
+STAMP = round(72 * K)
 
 
 @lru_cache(maxsize=24)
 def sprite(pulse=-1):
     """Premultiplied BGRA with the hot spot fixed as the arrow compresses."""
     s = 4
-    image = Image.new("RGBA", (STAMP * s, STAMP * s))
-    center = STAMP // 2
+    base = 72                                    # design size; scaled to STAMP at the end
+    image = Image.new("RGBA", (base * s, base * s))
+    center = base // 2
     if pulse >= 0:
         radius = (4 + pulse * 1.3) * s
         pos = center * s
@@ -51,13 +62,13 @@ def render(phase, trail):
     canvas = np.zeros((SIZE, SIZE, 4), np.uint8)
     if trail != (0, 0):
         # Taper both opacity and width along the path; UpdateLayeredWindow needs premultiplied BGRA.
-        head = (TIP + 5, TIP + 5)
+        head = (TIP + round(5 * K), TIP + round(5 * K))
         for i in range(32, 0, -1):
             f = i / 32
             end = tuple(round(head[0] + v * f) for v in trail)
             a = round(175 * (1-f)**1.4)
             cv2.line(canvas, head, end, (a, round(.88*a), round(.4*a), a),
-                     round(1 + 9*(1-f)), cv2.LINE_AA)
+                     round((1 + 9*(1-f)) * K), cv2.LINE_AA)
     stamp = sprite(phase)
     offset = TIP - STAMP // 2
     patch = canvas[offset:offset+STAMP, offset:offset+STAMP]
@@ -89,7 +100,7 @@ class Overlay:
         self.command = (point, click, time.perf_counter(),
                         float(linger) if linger else self.HOLD_S)
         self.wake.set()
-        if not click and not self.arrived.wait(.8):
+        if (not click or GLIDE > 1) and not self.arrived.wait(.8 * GLIDE):
             raise RuntimeError("Cursor did not arrive")
 
     def _run(self):
@@ -133,14 +144,14 @@ class Overlay:
             if previous is not cmd:
                 origin = position or dest
                 distance = math.dist(origin, dest)
-                duration = min(.44, .13 + distance / 3700) if distance > 3 else 0
+                duration = min(.44, .13 + distance / 3700) * GLIDE if distance > 3 else 0
                 previous = cmd
             progress = min(1., elapsed / duration) if duration else 1.
             ease = progress * progress * (3 - 2*progress)
             position = tuple(round(a + (b-a)*ease) for a, b in zip(origin, dest))
             pulse = math.floor((elapsed - duration) * 60)
             phase = pulse if click and 0 <= pulse < 18 else -1
-            length = min(148., distance * .65) * math.sin(math.pi * progress)
+            length = min(148. * K, distance * .65) * math.sin(math.pi * progress)
             trail = tuple(round((a-b)*length / max(distance, 1)) for a, b in zip(origin, dest))
             alpha = int(255 * min(1., max(0., (hold - elapsed)) / .32))
             # Updating a layered window can cause Windows to refresh real mouse hover.
@@ -157,6 +168,9 @@ class Overlay:
             if not visible:
                 gui.ShowWindow(self.hwnd, vk.SW_SHOWNOACTIVATE)
                 visible = True
+                if RAISE:
+                    gui.SetWindowPos(self.hwnd, vk.HWND_TOPMOST, 0, 0, 0, 0,
+                                     vk.SWP_NOMOVE | vk.SWP_NOSIZE | vk.SWP_NOACTIVATE)
             if progress == 1 and self.command is cmd:
                 self.arrived.set()
 

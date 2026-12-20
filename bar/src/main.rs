@@ -50,6 +50,20 @@ fn action_word(cap: &str) -> Option<&'static str> {
 
 const WM_APP_UPDATE: u32 = WM_APP + 1;
 const WM_APP_DUCK: u32 = WM_APP + 7;   // the agent needs to click under the bar
+const WM_APP_FILM_TARGET: u32 = WM_APP + 8;   // NYX_FILM: open on this window (wparam), no focus taken
+const WM_APP_FILM_FORM: u32 = WM_APP + 9;     // NYX_FILM: show the orb in a state (wparam, see handler)
+
+/// NYX_FILM=1 (filming the launch video): the bar stays visible to screen recorders, never
+/// takes focus, and is driven by posted messages (WM_APP_FILM_TARGET, then WM_CHAR), so a
+/// film can run on another display while the user keeps working.
+fn film() -> bool {
+    std::env::var("NYX_FILM").map(|v| v == "1").unwrap_or(false)
+}
+
+/// The slate look (default since 12-19) is opaque: no desktop snapshot behind the bar.
+fn glass_look() -> bool {
+    std::env::var("NYX_BAR_LOOK").map(|v| v == "glass").unwrap_or(false)
+}
 const HOTKEY_TOGGLE: i32 = 1;
 const HOTKEY_VOICE: i32 = 2;
 const VK_SPACE: u32 = 0x20;
@@ -310,6 +324,9 @@ impl App {
 
     fn give_back_focus(&self) {
         self.allow_focus(false);
+        if film() {
+            return;
+        }
         if let Some(t) = self.target {
             unsafe {
                 if IsWindow(Some(t)).as_bool() {
@@ -446,7 +463,7 @@ impl App {
     fn show_bar(&mut self) {
         unsafe {
             let fg = GetForegroundWindow();
-            if !fg.0.is_null() && fg != self.hwnd {
+            if !film() && !fg.0.is_null() && fg != self.hwnd {
                 self.target = pick_target(fg, self.hwnd);
             }
             // Follow active monitor
@@ -493,9 +510,11 @@ impl App {
                 self.cap_h = 0.0;
                 self.copied_at = None;
                 self.prewarm(self.target);
-                self.allow_focus(true);
-                let _ = SetForegroundWindow(self.hwnd);
-                let _ = SetFocus(Some(self.hwnd));
+                if !film() {
+                    self.allow_focus(true);
+                    let _ = SetForegroundWindow(self.hwnd);
+                    let _ = SetFocus(Some(self.hwnd));
+                }
             }
         }
     }
@@ -576,6 +595,9 @@ impl App {
 
     /// The glass refracts the desktop behind it, never itself: hide from capture for the grab.
     fn grab_backdrop(&mut self) {
+        if !glass_look() {
+            return;
+        }
         unsafe { let _ = SetWindowDisplayAffinity(self.hwnd, WDA_EXCLUDEFROMCAPTURE); }
         self.gfx.capture_backdrop(self.pos.0, self.pos.1, self.gfx.size.0, self.gfx.size.1);
         if !self.hidden_from_capture {
@@ -916,7 +938,7 @@ impl App {
         };
         let act_word = action_word(&activity);
 
-        let running = state == HudState::Working || voice_on;
+        let running = (state == HudState::Working || voice_on) && !film();
         if running != self.hidden_from_capture {
             self.hidden_from_capture = running;
             unsafe {
@@ -1215,7 +1237,7 @@ impl App {
                         hint,
                         &g.fonts.status,
                         Rect::new(text_left, PILL_Y, input_max_w, PILL_MIN_H),
-                        Color::rgba(0.68, 0.73, 0.84, 0.88),
+                        Color::rgba(0.96, 0.96, 0.97, 0.50),
                     );
                     if editing {
                         g.fill_round(Rect::new(text_left - 2.0, PILL_Y + 14.0, 2.0, 18.0), 1.0, Color::rgba(0.69, 0.80, 1.0, caret_a));
@@ -1445,6 +1467,31 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             }
             LRESULT(0)
         }
+        WM_APP_FILM_TARGET if film() => {
+            let h = HWND(wparam.0 as *mut _);
+            if IsWindow(Some(h)).as_bool() {
+                app.target = Some(h);
+                app.show_bar();
+            }
+            app.render();
+            LRESULT(0)
+        }
+        WM_APP_FILM_FORM if film() => {
+            // 0 idle, 1 typing, 2 clicking, 3 looking, 4 opening, 5 thinking, 9 done
+            const VERBS: [&str; 6] = ["", "Typing", "Clicking", "Looking", "Opening", "Thinking"];
+            {
+                let mut sh = app.shared.lock().unwrap();
+                match wparam.0 {
+                    0 => { sh.state = HudState::Idle; sh.activity = String::new(); }
+                    9 => { sh.state = HudState::Done; }
+                    i if i < VERBS.len() => { sh.state = HudState::Working; sh.activity = VERBS[i].to_string(); }
+                    _ => {}
+                }
+            }
+            app.render();
+            LRESULT(0)
+        }
+        WM_APP_DUCK if film() => LRESULT(0),     // filming: the bar sits clear of the window
         WM_APP_DUCK => {
             app.duck_until = Some(Instant::now() + Duration::from_millis(2500));
             let _ = ShowWindow(hwnd, SW_HIDE);
@@ -1522,7 +1569,9 @@ fn main() -> windows::core::Result<()> {
             None,
         )?;
 
-        let dpi = (GetDpiForWindow(hwnd) as f32).max(96.0);
+        // NYX_BAR_SCALE: size the bar for another screen (filming on a 4K display at 100%).
+        let dpi = (GetDpiForWindow(hwnd) as f32).max(96.0)
+            * std::env::var("NYX_BAR_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
         let scale = dpi / 96.0;
         let px_w = (WIN_W as f32 * scale).round() as i32;
         let px_h = (WIN_H as f32 * scale).round() as i32;
@@ -1592,8 +1641,12 @@ fn main() -> windows::core::Result<()> {
         let _ = RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, HOT_KEY_MODIFIERS(base | MOD_NOREPEAT.0), key);
         let _ = RegisterHotKey(Some(hwnd), HOTKEY_VOICE, HOT_KEY_MODIFIERS(base | MOD_SHIFT.0 | MOD_NOREPEAT.0), key);
 
-        app.render();
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if film() {
+            app.visible = false;            // filming: appear only on the film display, when told
+        } else {
+            app.render();
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
         SetTimer(Some(hwnd), 1, 16, None);
 
         let mut msg = MSG::default();
