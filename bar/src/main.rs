@@ -29,6 +29,9 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, SetFocus, HOT_KEY_MODIFIERS, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
 };
+use windows::Win32::UI::Shell::{
+    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WIN_W: i32 = 680;
@@ -52,6 +55,42 @@ const WM_APP_UPDATE: u32 = WM_APP + 1;
 const WM_APP_DUCK: u32 = WM_APP + 7;   // the agent needs to click under the bar
 const WM_APP_FILM_TARGET: u32 = WM_APP + 8;   // NYX_FILM: open on this window (wparam), no focus taken
 const WM_APP_FILM_FORM: u32 = WM_APP + 9;     // NYX_FILM: show the orb in a state (wparam, see handler)
+const WM_APP_TRAY: u32 = WM_APP + 10;         // system tray icon callback
+const TRAY_ICON_ID: u32 = 1;
+const TRAY_CMD_TOGGLE: usize = 1001;
+const TRAY_CMD_SETTINGS: usize = 1002;
+const TRAY_CMD_QUIT: usize = 1003;
+
+unsafe fn add_tray_icon(hwnd: HWND, hinst: HINSTANCE) {
+    let icon = LoadIconW(Some(hinst), PCWSTR(1 as *const u16))
+        .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+        .unwrap_or_default();
+    let mut tip = [0u16; 128];
+    for (i, c) in "Nyx (Ctrl+Space)".encode_utf16().take(127).enumerate() {
+        tip[i] = c;
+    }
+    let nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: TRAY_ICON_ID,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uCallbackMessage: WM_APP_TRAY,
+        hIcon: icon,
+        szTip: tip,
+        ..Default::default()
+    };
+    let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+}
+
+unsafe fn remove_tray_icon(hwnd: HWND) {
+    let nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: TRAY_ICON_ID,
+        ..Default::default()
+    };
+    let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+}
 
 /// NYX_FILM=1 (filming the launch video): the bar stays visible to screen recorders, never
 /// takes focus, and is driven by posted messages (WM_APP_FILM_TARGET, then WM_CHAR), so a
@@ -1622,6 +1661,58 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             app.render();
             LRESULT(0)
         }
+        WM_APP_TRAY => {
+            let ev = (lparam.0 & 0xFFFF) as u32;
+            if ev == WM_LBUTTONUP {
+                app.toggle_bar();
+                app.render();
+            } else if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
+                if let Ok(menu) = CreatePopupMenu() {
+                    let toggle_lbl = if app.visible { "Hide Nyx\0" } else { "Show Nyx\0" };
+                    let t_w: Vec<u16> = toggle_lbl.encode_utf16().collect();
+                    let s_w: Vec<u16> = "Settings\0".encode_utf16().collect();
+                    let q_w: Vec<u16> = "Quit\0".encode_utf16().collect();
+                    let _ = AppendMenuW(menu, MF_STRING, TRAY_CMD_TOGGLE, PCWSTR(t_w.as_ptr()));
+                    let _ = AppendMenuW(menu, MF_STRING, TRAY_CMD_SETTINGS, PCWSTR(s_w.as_ptr()));
+                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                    let _ = AppendMenuW(menu, MF_STRING, TRAY_CMD_QUIT, PCWSTR(q_w.as_ptr()));
+                    let mut pt = POINT::default();
+                    let _ = GetCursorPos(&mut pt);
+                    let _ = SetForegroundWindow(hwnd);
+                    let _ = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, Some(0), hwnd, None);
+                    let _ = DestroyMenu(menu);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_COMMAND => {
+            match wparam.0 & 0xFFFF {
+                TRAY_CMD_TOGGLE => {
+                    app.toggle_bar();
+                    app.render();
+                }
+                TRAY_CMD_SETTINGS => {
+                    if !app.visible {
+                        app.show_bar();
+                    }
+                    app.open_settings();
+                    app.render();
+                }
+                TRAY_CMD_QUIT => {
+                    app.stop_running();
+                    app.drop_warm();
+                    remove_tray_icon(hwnd);
+                    PostQuitMessage(0);
+                }
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            remove_tray_icon(hwnd);
+            PostQuitMessage(0);
+            LRESULT(0)
+        }
         WM_APP_DUCK if film() => LRESULT(0),     // filming: the bar sits clear of the window
         WM_APP_DUCK => {
             app.duck_until = Some(Instant::now() + Duration::from_millis(2500));
@@ -1778,6 +1869,7 @@ fn main() -> windows::core::Result<()> {
         if film() {
             app.visible = false;            // filming: appear only on the film display, when told
         } else {
+            add_tray_icon(hwnd, hinst.into());
             app.render();
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
