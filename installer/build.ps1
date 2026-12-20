@@ -1,7 +1,7 @@
 # Builds the Nyx installer: dist\Nyx-<version>-x64-setup.exe
 #   powershell -ExecutionPolicy Bypass -File installer\build.ps1 [-Version 0.2.0]
 # Needs Rust, uv and Inno Setup 6. The installer carries its own Python, so users need nothing else.
-param([string]$Version = "0.2.2")
+param([string]$Version = "0.1.0")
 $ErrorActionPreference = "Stop"
 $root  = Split-Path $PSScriptRoot -Parent
 $build = Join-Path $PSScriptRoot "build"

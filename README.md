@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kryzern/Nyx/releases/latest"><img alt="Version 0.2.2" src="https://img.shields.io/badge/version-0.2.2-8b93a7?style=flat-square"></a>
+  <a href="https://github.com/Kryzern/Nyx/releases/latest"><img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-8b93a7?style=flat-square"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/windows-10%20%7C%2011-8b93a7?style=flat-square">
   <img alt="Gemini Live" src="https://img.shields.io/badge/brain-Gemini%20Live-8b93a7?style=flat-square">
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-8b93a7?style=flat-square">
@@ -63,7 +63,7 @@ Nyx streams your screen and your voice to Gemini Live, which hears you, sees wha
 
 ## Install
 
-1. Download **`Nyx-0.2.2-x64-setup.exe`** from [Releases](https://github.com/Kryzern/Nyx/releases/latest) and run it. It installs just for you, no admin prompt, and brings its own Python, so there's nothing else to set up.
+1. Download **`Nyx-0.1.0-x64-setup.exe`** from [Releases](https://github.com/Kryzern/Nyx/releases/latest) and run it. It installs just for you, no admin prompt, and brings its own Python, so there's nothing else to set up.
 2. Paste your [Gemini API key](https://aistudio.google.com/apikey) when it asks (it goes into Windows Credential Manager, never a file), and pick what Nyx does before it sends, deletes or pays.
 3. Press <kbd>Ctrl</kbd> + <kbd>Space</kbd>.
 
