@@ -1530,7 +1530,8 @@ impl App {
                 let tint = [0.69f32, 0.80, 1.0];
                 for (i, (y, head, shown, is_key)) in settings_vals.iter().enumerate() {
                     let row = Rect::new(cap_rect.x + 12.0, *y, cap_rect.w - 24.0, 40.0);
-                    g.draw_text(head, &g.fonts.status, Rect::new(row.x + 10.0, row.y, 136.0, row.h),
+                    let head_font = if *head == "Consistent Live Cursor" { &g.fonts.small } else { &g.fonts.status };
+                    g.draw_text(head, head_font, Rect::new(row.x + 10.0, row.y, 136.0, row.h),
                         Color::rgba(0.62, 0.65, 0.73, 1.0));
                     let pill = Rect::new(row.x + 150.0, row.y + 4.0, row.w - 150.0, 32.0);
                     g.fill_round(Rect::new(pill.x, pill.y + 2.0, pill.w, pill.h), 16.0, Color::rgba(0.0, 0.0, 0.0, 0.22));
