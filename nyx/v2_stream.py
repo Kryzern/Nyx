@@ -8234,6 +8234,14 @@ async def _run_cli(args: argparse.Namespace) -> int:
     rect = _parse_rect(args.display) if args.display else tuple(
         next((m for m in monitors if not m["primary"]), monitors[0])["rect"])
     desk = DisplayDesk(rect, execute=args.execute, virtual_pointer=True)
+    try:
+        settings_path = Path(__file__).resolve().parents[1] / "results" / "settings.json"
+        saved_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        desk.consistent_live_cursor = bool(saved_settings.get("consistent_live_cursor", False))
+        if desk.consistent_live_cursor:
+            desk.cursor_linger = 86400.0
+    except (OSError, ValueError, AttributeError):
+        desk.consistent_live_cursor = False
     # --hwnd pins the run to one exact window (live: the user's own Chrome windows share
     # the "Google Chrome" title with the isolated test window).
     root = (int(args.hwnd) if args.hwnd and args.hwnd.isdigit() else
