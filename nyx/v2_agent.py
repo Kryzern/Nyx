@@ -82,6 +82,13 @@ def agent_live_config(
             "(e.g. click buttons in sequence, or type + Enter). Only set commit_barrier=true for "
             "irreversible external actions (send message, delete, pay, submit form) — NOT for typing "
             "a search query or naming a new folder. Call `done` as soon as the goal is visibly achieved."
+            " Choose one straightforward route that can complete the user's goal. If a website can "
+            "do the requested task in the browser, use that site and its normal flow; do not also "
+            "launch the matching desktop app. Prefer fewer launches and handoffs, and switch routes "
+            "only if the chosen route cannot finish the task. Continue an ongoing conversation or "
+            "activity only when the user explicitly requests it, and keep it going until they stop, "
+            "cancel, or change the task. If the connection restarts, summarize the goal, completed "
+            "work, current state, and next step, then continue without repeating completed actions."
         ),
         low_resolution=low_resolution,
         media_resolution=media_resolution,

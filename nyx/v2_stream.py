@@ -66,6 +66,13 @@ STREAM_INSTRUCTION = (
     "then look at the board: put what it shows of the goal in the act's 'progress' every time, "
     "and when it shows what was asked, call done at once. "
     "To MONITOR something over time ('tell me whenever X changes'), call watch repeatedly. "
+    "Continue chatting, watching or repeating an activity over time only when the user explicitly "
+    "asked for ongoing behavior. Keep the same stated goal across turns and continue until the user "
+    "says stop, cancels, or gives a new task; do not turn a one-time request into an ongoing task. "
+    "If a model connection must be restarted during an explicitly ongoing task, resume from the "
+    "current screen and a concise handoff: the user's ongoing goal, what has already happened, the "
+    "current state, and the next step. Do not restart completed actions or ask the user to repeat "
+    "the request. "
     "'This', 'this song', 'her' mean what is on screen NOW: the latest frame beats notes about "
     "earlier requests. "
     "A QUESTION about what is on screen (what is she wearing, what does this say, who is "
@@ -95,6 +102,10 @@ STREAM_INSTRUCTION = (
     "unless the user clearly requested them, and verify the resulting screen shows the item has "
     "opened or started before calling done. If the platform requires a choice the user did not "
     "authorize (such as payment or account creation), stop at that choice and explain what is needed. "
+    "Choose one straightforward route that can complete the user's goal. If the platform's website "
+    "can do the requested task in the browser, use that website and continue through its normal "
+    "flow; do not also launch the matching desktop app. Prefer the route with fewer launches and "
+    "handoffs, and switch routes only if the chosen route cannot complete the task. "
     "When a missing user preference or explicit permission blocks the next step, call ask_user with "
     "a concise question and 2-4 short relevant answer choices, then wait for the user's selection. "
     "Do not use ask_user for routine decisions you can safely make, and never treat a choice as "
@@ -7219,6 +7230,9 @@ class StreamAgent:
         current task and the new words become the next one; a finished task keeps listening.
         Only a stop (F12, double Esc, the stop button) or the timeout ends it."""
         t0 = time.perf_counter()
+        resume_state = getattr(self, "_resume", None)
+        if persistent and not goal and resume_state and resume_state.get("goal"):
+            goal = str(resume_state["goal"])
         self._t0_ns = self.bus.clock() if hasattr(self.bus, "clock") else None
         self._pre_windows = top_level_windows()
         self._barrier_hit = False
@@ -7318,7 +7332,9 @@ class StreamAgent:
             # after the work was half done. The new session picks up where the old one was.
             self.checklist = [dict(c) for c in resume.get("checklist") or []]
             steps = "; ".join(resume.get("steps", [])[-15:]) or "nothing yet"
-            intro += ("\nThe connection dropped in the middle of this task and was restored. Steps you "
+            resumed_goal = str(resume.get("goal") or goal or "")
+            intro += ("\nThe connection dropped in the middle of this task and was restored. The ongoing "
+                      f"user goal is {resumed_goal!r}. Steps you "
                       f"already took: {steps}."
                       + (f" Checklist so far: {self._checklist_line()}." if self.checklist else "")
                       + " Look at the screen as it is now and continue from there; do not redo finished steps.")
@@ -8253,6 +8269,18 @@ async def _run_cli(args: argparse.Namespace) -> int:
         print("no app window on the target display", flush=True)
         return 2
     import win32gui
+    if desk.consistent_live_cursor:
+        try:
+            from pointer import Overlay, Pointer
+            desk._pointer = desk._pointer or Pointer(require_foreground=False)
+            if desk._pointer.overlay is None:
+                desk._pointer.overlay = Overlay()
+            cx, cy = win32gui.GetCursorPos()
+            left, top, right, bottom = desk.rect
+            desk._pointer.overlay.show((min(max(cx, left), right - 1), min(max(cy, top), bottom - 1)),
+                                       False, desk.cursor_linger)
+        except Exception as exc:
+            print(f"live cursor unavailable: {exc}", flush=True)
     print(f"target window: {win32gui.GetWindowText(root)!r} ({root}) | mode: stream", flush=True)
     desk.fence_root = root
     if args.sandbox:
@@ -8491,7 +8519,8 @@ async def _run_cli(args: argparse.Namespace) -> int:
                     raise
                 a = locals().get("agent")
                 if a is not None:
-                    resume = {"checklist": list(getattr(a, "checklist", []) or []),
+                    resume = {"goal": str(getattr(a, "goal", "") or getattr(a, "_task_words", "") or ""),
+                              "checklist": list(getattr(a, "checklist", []) or []),
                               "steps": list(getattr(a, "done_steps", []) or [])}
                     spent["tokens"] += getattr(a, "tokens", 0) or 0
                     spent["calls"] += len(getattr(a, "done_steps", []) or [])
