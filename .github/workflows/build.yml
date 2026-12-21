@@ -37,6 +37,7 @@ jobs:
           name: nyx-windows-${{ github.sha }}
           path: |
             dist/Nyx-0.1.0-x64-setup.exe
+            installer/build/Nyx/
             bar/target/release/nyx.exe
           if-no-files-found: error
           retention-days: 14

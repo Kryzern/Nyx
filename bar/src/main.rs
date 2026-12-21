@@ -27,7 +27,8 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, SetFocus, HOT_KEY_MODIFIERS, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+    RegisterHotKey, ReleaseCapture, SetCapture, SetFocus, HOT_KEY_MODIFIERS, MOD_CONTROL,
+    MOD_NOREPEAT, MOD_SHIFT,
 };
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -1196,7 +1197,6 @@ impl App {
         let cap_y = PILL_Y + pill_h + 10.0;
         let caption = if self.settings.is_some() { String::new() } else { caption };
         self.settings_rows.clear();
-        let mut settings_heads: Vec<(f32, &'static str)> = Vec::new();
         let mut settings_vals: Vec<(f32, &'static str, String, bool)> = Vec::new();
         let brain_now = self.brain.clone();
         let perms_now = self.perms.clone();
@@ -1235,7 +1235,6 @@ impl App {
                     self.settings_rows.push((Rect::new(row.x + 194.0, y, row.w - 238.0, 40.0), kind, String::new()));
                 }
                 settings_vals.push((y, head, shown, is_key));
-                let _ = settings_heads.len();
                 y += 46.0;
             }
             y += 6.0;
@@ -1329,9 +1328,7 @@ impl App {
                 self.cap_rect = Rect::default();
             }
         }
-        let settings_rows = self.settings_rows.clone();
         let settings_cur = self.settings.as_ref().map(|s| (s.2.clone(), s.3.clone(), s.4.clone()));
-        let cap_bottom = self.cap_rect.y + self.cap_rect.h;
 
         // What it is doing: a small pill under the orb ("Clicking…").
         let act_label = act_word.filter(|_| state == HudState::Working)
@@ -1366,9 +1363,6 @@ impl App {
             form: [self.form.0 as f32, self.form.1 as f32, morph_k, 0.0],
             aux: [if running { 1.0 } else { 0.0 }, if card.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0],
         };
-        let copied = self.copied_at.map(|c| c.elapsed().as_secs_f32() < 1.6).unwrap_or(false);
-        let copy_rect = self.copy_rect;
-
         let editing = self.editing;
         // Smooth typing: the caret glides to the end of the text and new letters are
         // revealed behind it instead of popping in.
