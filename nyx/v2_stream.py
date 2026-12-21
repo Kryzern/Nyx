@@ -3053,7 +3053,14 @@ class StreamAgent:
                 pre_thumb = await asyncio.to_thread(self._paste_thumb)
             except Exception:
                 pre_thumb = None
-        result, desc = await self.handle_act({"name": "act", "args": {"steps": steps}})
+        # A paste onto a board never navigates: _wait_page ran its full 1.5 s on 77 of 77 logged
+        # pastes (12-21). The check below already waits for the drawing itself.
+        quick = bool(board and pre_thumb is not None and os.environ.get("SLIP_PASTE_QUICK", "1") != "0")
+        self._board_paste = quick
+        try:
+            result, desc = await self.handle_act({"name": "act", "args": {"steps": steps}})
+        finally:
+            self._board_paste = False
         if board:
             await asyncio.sleep(0.3)
             landed = True
@@ -3080,6 +3087,10 @@ class StreamAgent:
                 # The act's own check ran before the board drew it: the paste is there.
                 result = {**result, "status": "advanced", "ok": True}
                 result.pop("reason", None)
+            if quick and str(result.get("status", "")) != "halted":
+                # The act's frame may predate the drawing: show the board as it is now.
+                await self._settle()
+                await self.send_frame()
             if landed:
                 await asyncio.to_thread(self._paste_remember)
             else:
@@ -5718,7 +5729,8 @@ class StreamAgent:
                 self._clicked_on = [f"{h} ({g})" if g else h for h, g in
                                     zip(self._clicked_on, grid_notes + [""] * len(self._clicked_on))]
         self._page_before = (await asyncio.to_thread(visible_text, self.root))[:80] if (
-            browser and actions and changes_view(actions[-1])) else None
+            browser and actions and changes_view(actions[-1])
+            and not getattr(self, "_board_paste", False)) else None
         try:
             import win32gui
             self._title_before = win32gui.GetWindowText(self.root) if self._page_before is not None else None
