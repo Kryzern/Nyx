@@ -199,6 +199,7 @@ struct App {
     settings: Option<(Vec<String>, Vec<String>, String, String, String)>,
     settings_rows: Vec<(Rect, u8, String)>,   // (row rect, kind, "" = next / "<" = previous)
     settings_scroll: usize,
+    message_timeout: u64,
     editing_key: Option<usize>,
     key_saved: [bool; 4],
     brain: String,                            // "" = Gemini Live, or a keyed brain from brains.json
@@ -742,6 +743,8 @@ impl App {
         let get = |k: &str| cur.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
         self.settings = Some((Vec::new(), Vec::new(), get("mic"), get("speaker"), get("voice")));
         self.settings_scroll = 0;
+        self.message_timeout = cur.get("message_timeout_seconds").and_then(|x| x.as_u64())
+            .filter(|x| [0, 5, 12, 20, 30, 60].contains(x)).unwrap_or(12);
         self.editing_key = None;
         self.brain = get("brain");
         self.perms = perms_label(&get("permissions")).to_string();
@@ -749,8 +752,19 @@ impl App {
         self.refresh_key_status();
     }
 
-    /// Step a setting to the next (or previous) choice; "" in the list is the default.
     fn cycle_setting(&mut self, kind: u8, back: bool) {
+        if kind == 5 {
+            let choices = [0u64, 5, 12, 20, 30, 60];
+            let i = choices.iter().position(|x| *x == self.message_timeout).unwrap_or(2);
+            self.message_timeout = choices[if back { (i + choices.len() - 1) % choices.len() } else { (i + 1) % choices.len() }];
+            let path = self.settings_path();
+            let mut v: serde_json::Value = std::fs::read_to_string(&path).ok()
+                .and_then(|t| serde_json::from_str(&t).ok()).filter(|v: &serde_json::Value| v.is_object())
+                .unwrap_or(serde_json::json!({}));
+            v["message_timeout_seconds"] = self.message_timeout.into();
+            let _ = std::fs::write(path, serde_json::to_string_pretty(&v).unwrap_or_default());
+            return;
+        }
         if kind >= 10 {
             let idx = (kind - 10) as usize;
             if idx < KEY_SLOTS.len() {
@@ -1161,6 +1175,7 @@ impl App {
                 (3u8, "Brain", if brain_now.is_empty() { "Gemini Live".into() } else { brain_now.clone() }, false),
                 (4u8, "Permissions", if perms_now.is_empty() { "Ask".into() } else { perms_now.clone() }, false),
             ];
+            all_rows.push((5u8, "Message time", if self.message_timeout == 0 { "Never".into() } else { format!("{} seconds", self.message_timeout) }, false));
             for (ki, (label, _, _)) in KEY_SLOTS.iter().enumerate() {
                 let status = if editing_key_now == Some(ki) {
                     "Type or paste above, press Enter…".to_string()
@@ -1191,7 +1206,8 @@ impl App {
             let h = (y - cap_y + 24.0).min(WIN_H as f32 - cap_y - 8.0);
             self.cap_h = h;
             self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, h);
-        } else if (state == HudState::Done || is_card) && !caption.is_empty() && caption != "Done" {
+        } else if (state == HudState::Done || is_card) && !caption.is_empty() && caption != "Done"
+            && (self.message_timeout == 0 || caption_at.elapsed() < Duration::from_secs(self.message_timeout)) {
             let (head, detail) = split_answer(&caption);
             let fact = key_fact(&head);
             let typed = head.clone();
@@ -1567,7 +1583,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_MOUSEWHEEL => {
             if app.settings.is_some() {
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-                let max_scroll = (5 + KEY_SLOTS.len()).saturating_sub(5);
+                let max_scroll = (6 + KEY_SLOTS.len()).saturating_sub(5);
                 if delta < 0 {
                     app.settings_scroll = (app.settings_scroll + 1).min(max_scroll);
                 } else if delta > 0 {
@@ -1825,6 +1841,10 @@ fn main() -> windows::core::Result<()> {
             duck_until: None,
             settings: None,
             settings_scroll: 0,
+            message_timeout: std::fs::read_to_string(nyx_root().join("results").join("settings.json")).ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| v.get("message_timeout_seconds").and_then(|x| x.as_u64()))
+                .filter(|x| [0, 5, 12, 20, 30, 60].contains(x)).unwrap_or(12),
             editing_key: None,
             key_saved: [false; 4],
             brain: String::new(),
