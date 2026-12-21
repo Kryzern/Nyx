@@ -22,8 +22,13 @@ When a coding agent drives, every `slip_act` goes through the same pipeline as a
 Each result says what ran, what changed and why anything was refused, and includes a fresh frame.
 
 Risky steps (send, delete, pay, submit) follow the operator's setting `SLIP_MCP_CONFIRM`, never the calling model's choice:
-- `block` (the default) refuses them;
+- `block` (the default) refuses them. There is no pending prompt; the operator must do the step manually.
+- `ask` prompts the Windows operator for **one direct action**. Send a consequential step alone. Batches containing a flagged step are refused, not pre-approved. Delegated `slip_run_task` runs still block.
 - `auto` lets them through, and is for test pages only.
+
+For `ask`, set `"env": {"SLIP_MCP_CONFIRM": "ask"}` on the Nyx server entry in your MCP client and restart the server. Keep the target window in front and review its contents before choosing Yes. No is the default. A timeout (30 seconds), takeover, changed target or missing dialog refuses the action. A message in chat cannot approve it.
+
+`commit_barrier` describes the **effect**, not the key or button. For example, running a reviewed notebook cell that only prints device information on an existing runtime is not a submission. A cell that publishes data, deletes files or provisions paid resources needs the barrier. If you cannot verify what will run, stop and ask. Never remove the flag to retry a refused action.
 
 ## Setup
 
@@ -83,4 +88,4 @@ python nyx/slip_connect.py json            # entry for any other MCP client
 python nyx/slip_connect.py remove <client>
 ```
 
-Clients registered this way get `SLIP_MCP_CONFIRM=block`: send, delete, pay and submit are refused. Only the person running the server can change that, through the server's environment.
+Clients registered this way default to `SLIP_MCP_CONFIRM=block`. Only the person running the server can change that, through the server's environment.

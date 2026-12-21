@@ -15,8 +15,8 @@ Two ways to use it:
             slip_windows(): what can be attached. slip_observe(): a fresh look.
 
 Confirmation of risky steps (send, delete, pay, submit) is the operator's setting,
-SLIP_MCP_CONFIRM (block | auto), never the calling model's: block (default) refuses them;
-auto is for test pages only.
+SLIP_MCP_CONFIRM (block | ask | auto), never the calling model's: block (default) refuses
+them; ask prompts locally for a single direct action; auto is for test pages only.
 
 Run:  .venv\\Scripts\\python.exe nyx\\slip_mcp.py   (stdio)
 """
@@ -29,6 +29,7 @@ import os
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,7 @@ from mcp.server.mcpserver import Image, MCPServer  # noqa: E402
 from mcp.server.stdio import stdio_server  # noqa: E402
 
 CONFIRM = os.environ.get("SLIP_MCP_CONFIRM", "block")
-if CONFIRM not in ("block", "auto"):
+if CONFIRM not in ("block", "ask", "auto"):
     CONFIRM = "block"
 
 GUIDE = """You are driving a Windows app through Nyx. Each slip_act runs 1-8 steps in order and
@@ -60,9 +61,11 @@ returns what happened plus a fresh frame. Steps:
   {"op":"double", ...}  {"op":"drag","target_label":"Item:a.txt","end_label":"Item:Folder"}
   {"op":"click","cell":[3,5]}                          only when the result has grid_on_screen
 Put the whole known sequence in one act (e.g. click field, type, click next field, type ...).
-Use one step only when the next screen is unknown. Read each result: a refusal says why and
-nothing ran. Mark send/submit/delete/pay steps with "commit_barrier": true. When the goal is
-met, call slip_done with the answer or a one-line summary."""
+Use one step only when the next screen is unknown. Mark consequential steps (send, submit,
+publish, delete, pay) with "commit_barrier": true and send them alone. Judge a Run button or
+shortcut by its effect: a verified read-only diagnostic is not a submission. If unsure, ask.
+Never retry a blocked action without its flag. Read each result to see what ran.
+When the goal is met, call slip_done with the answer or a one-line summary."""
 
 
 class CaptureSession:
@@ -215,6 +218,9 @@ async def slip_attach(window: str, goal: str = "", sandbox: str = "") -> list[An
     agent.sandbox_root = sandbox or None
     agent.agent.sandbox_root = sandbox or None
     agent.confirm = CONFIRM
+    if CONFIRM == "ask":
+        from mcp_confirm import ask_once
+        agent.ask_once = partial(ask_once, agent, ev.hooks, lambda: A.agent is agent)
     agent.verify_done = False
     agent._direct = True
     A.agent, A.cap, A.desk, A.root, A.rect, A.events = agent, cap, desk, root, rect, events
@@ -262,7 +268,10 @@ async def slip_act(steps: list[dict[str, Any]]) -> list[Any]:
                                         "be working out of sight (a download, a slow page: slip_wait), or it does "
                                         "not respond to a click: use another way (its right-click menu, a "
                                         "different button, the keyboard)."})]
-    result, desc = await A.agent.handle_act(call)
+    agent = A.agent
+    result, desc = await agent.handle_act(call)
+    if agent is not A.agent:
+        return [_compact({"ok": False, "status": "halted", "message": "The attached window changed."})]
     if sig is not None and result.get("ok") and result.get("text_changed") == "no visible text changed":
         A.dead = (sig, A.dead[1] + 1 if A.dead[0] == sig else 1)
     else:
@@ -448,7 +457,7 @@ async def slip_run_task(goal: str, window: str, max_steps: int = 30, timeout_s: 
     rect = _rect_for(root)
     cmd = [sys.executable, str(ROOT / "nyx" / "v2_stream.py"), "--execute", "--hwnd", str(root),
            "--display", ",".join(map(str, rect)), "--max-steps", str(max_steps), "--timeout", str(timeout_s),
-           "--confirm", CONFIRM, "--no-overlay", goal]
+           "--confirm", "auto" if CONFIRM == "auto" else "block", "--no-overlay", goal]
     t0 = time.perf_counter()
 
     def go() -> subprocess.CompletedProcess:

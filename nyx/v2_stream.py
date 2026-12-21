@@ -2791,25 +2791,36 @@ class StreamAgent:
     # ------------------------------------------------------------------ consequential actions
     allowed_apps: list[str] | None = None   # test runs: which apps open_app may open or switch to
     verify_done: bool = False               # the CLI turns it on (--no-verify to skip)
-    confirm: str = "block"          # block | countdown | auto
+    confirm: str = "block"          # block | countdown | auto | ask (direct MCP only)
     confirm_s: float = 3.0
+    ask_once = None
 
     def _barrier(self, what: str) -> dict[str, Any]:
         self._barrier_hit = True
         if self.confirm == "countdown":
             return {"ok": False, "status": "halted",
                     "message": f"{what}: the user cancelled it. Do not retry; ask or stop."}
+        if getattr(self, "_direct", False):
+            reason = ("No one-time approval was granted for this action." if self.confirm == "ask" else
+                      "SLIP_MCP_CONFIRM=block refuses this action; there is no pending approval prompt.")
+            return {"ok": False, "status": "commit_barrier", "policy": self.confirm,
+                    "message": f"{what}: {reason} Do not retry. Ask the user to complete this step manually."}
         return {"ok": False, "status": "commit_barrier",
                 "message": f"{what}: blocked, it needs the user's approval. Do not retry it; finish the "
                            "rest of the goal another way, or call done and say what still needs approval."}
 
-    async def _confirm(self, what: str) -> bool:
+    async def _confirm(self, what: str, *, single_step: bool = True) -> bool:
         """Skydive pauses a few seconds before sending or deleting; the user can stop it.
         countdown: show 'Sending in 3 s' on the card and go ahead unless the user stops it
         (F12, the stop button, double Esc, their own mouse or keys). block: never (the
         default for unattended runs). auto: test harnesses on mock pages only."""
         if self.confirm == "auto":
             return True
+        if self.confirm == "ask":
+            # One approval must never authorize other steps in the same batch.
+            if not single_step or not self.ask_once:
+                return False
+            return await self.ask_once(what)
         if self.confirm != "countdown":
             return False
         end = time.perf_counter() + self.confirm_s
@@ -5573,7 +5584,8 @@ class StreamAgent:
                 return {"ok": False, "status": "refused_before_input",
                         "reason": f"The request says not to {said_no}. Nothing ran. Leave it unsent and call "
                                   "done with what you filled in.", **self._anchor()}, f"said not to {said_no}"
-            if not free and not await self._confirm(desc):
+            if (not free or getattr(self, "_direct", False)) and not await self._confirm(
+                    desc, single_step=len(actions) == 1):
                 return self._barrier("Consequential action"), desc
             approved = True
 
@@ -5802,12 +5814,12 @@ class StreamAgent:
                         # Live: right-click, Down x5, Enter picked a menu entry blind. Read the
                         # entry Enter would activate; a destructive one needs approval, any
                         # other runs as before (refusing them all stalled the model).
-                        if not await self._confirm(f"Enter on {self._focus_name()}"):
+                        if not await self._confirm(f"Enter on {self._focus_name()}", single_step=len(actions) == 1):
                             return self._barrier(f"Enter would activate '{self._focus_name()}'"), desc
                         approved = True
                     kind = None                      # Enter on anything else is fine
                 if kind in _LIST_FOCUS and keys in _DELETE_KEYS and not approved:
-                    if not await self._confirm("Delete the selected files"):
+                    if not await self._confirm("Delete the selected files", single_step=len(actions) == 1):
                         return self._barrier("Delete in a file list deletes files"), desc
                     approved = True
             getattr(self, "_tm", []).append(("seg_wait", time.perf_counter()))

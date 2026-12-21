@@ -9,8 +9,8 @@ through Nyx (window lock, typing checks, sandbox, confirmations).
   python slip_connect.py json          print the server entry for any other MCP client
   python slip_connect.py remove <client>
 
-Risky steps (send, delete, pay, submit) stay blocked unless SLIP_MCP_CONFIRM=auto is set in the
-server's environment, which only the person running it can do.
+Risky steps default to blocked. The operator can set SLIP_MCP_CONFIRM=ask for a local
+one-action prompt in direct mode. Reserve auto for test pages.
 """
 from __future__ import annotations
 
