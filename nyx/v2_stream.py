@@ -24,6 +24,7 @@ import types
 import io
 import json
 import os
+import queue
 import fovea
 import runlog
 import numpy as np
@@ -94,6 +95,10 @@ STREAM_INSTRUCTION = (
     "unless the user clearly requested them, and verify the resulting screen shows the item has "
     "opened or started before calling done. If the platform requires a choice the user did not "
     "authorize (such as payment or account creation), stop at that choice and explain what is needed. "
+    "When a missing user preference or explicit permission blocks the next step, call ask_user with "
+    "a concise question and 2-4 short relevant answer choices, then wait for the user's selection. "
+    "Do not use ask_user for routine decisions you can safely make, and never treat a choice as "
+    "permission for anything beyond the choice's plain meaning. "
     "Wait for each act result before the next call: the result arrives only after the "
     "screen has updated, so the latest video frame already shows your last action. Never "
     "repeat an action whose effect is already visible. If the screen already shows the results "
@@ -214,6 +219,15 @@ WATCH_TOOL: dict[str, Any] = {
         "changed": {"type": "BOOLEAN", "description": "true if now differs from your last description"},
         "minutes": {"type": "NUMBER", "description": "how long to keep watching, 1-30 (default 10)"}}},
 }
+
+ASK_USER_TOOL: dict[str, Any] = {
+    "name": "ask_user",
+    "description": "Pause the task and ask the user a relevant question in Nyx's bar. Give 2-4 short answer choices. Use only when the user's preference or permission is needed to continue; otherwise make a reasonable choice and continue.",
+    "parameters": {"type": "OBJECT", "required": ["question", "choices"], "properties": {
+        "question": {"type": "STRING", "description": "Short, specific question"},
+        "choices": {"type": "ARRAY", "minItems": 2, "maxItems": 4, "items": {"type": "STRING"}, "description": "2-4 short button labels"}}}
+}
+_USER_ANSWERS: "queue.Queue[str]" = queue.Queue()
 
 PROGRESS_TOOL: dict[str, Any] = {
     "name": "progress",
@@ -722,7 +736,7 @@ def stream_live_config(goal: str, *, media_resolution: str = "MEDIA_RESOLUTION_M
                 "Never paste long product codes or spec lists; shorten names to what a person would say. "
                 "If the top result is not the kind of thing the user asked for, say both: the top result and "
                 "the best match for what they asked.")}
-    cfg["tools"][0]["function_declarations"] += [OPEN_APP_TOOL, WAIT_TOOL, POINT_OUT_TOOL, PROGRESS_TOOL, WATCH_TOOL]
+    cfg["tools"][0]["function_declarations"] += [OPEN_APP_TOOL, WAIT_TOOL, POINT_OUT_TOOL, PROGRESS_TOOL, WATCH_TOOL, ASK_USER_TOOL]
     import files_tool
     if files_tool.enabled():
         cfg["tools"][0]["function_declarations"].append(files_tool.TOOL)
@@ -7481,6 +7495,33 @@ class StreamAgent:
                                     continue
                                 if name not in ("wait", "watch", "progress"):
                                     self._spec_done = None
+                            if name == "ask_user":
+                                args = _get(call, "args", None) or {}
+                                question = str(args.get("question") or "")[:240]
+                                choices = [str(x)[:48] for x in args.get("choices", []) if str(x).strip()][:4]
+                                if len(question) < 2 or len(choices) < 2 or not getattr(self, "overlay", None) or not hasattr(self.overlay, "ask"):
+                                    await self._respond(call, {"ok": False, "status": "unavailable", "message": "Question buttons are unavailable in this run. Continue with a reasonable choice if safe."})
+                                else:
+                                    while not _USER_ANSWERS.empty():
+                                        try: _USER_ANSWERS.get_nowait()
+                                        except queue.Empty: break
+                                    self.overlay.ask(question, choices)
+                                    self.log("[question] waiting for the user's choice")
+                                    answer = ""
+                                    deadline = time.monotonic() + 300.0
+                                    while time.monotonic() < deadline and not self._overridden():
+                                        try:
+                                            answer = await asyncio.to_thread(_USER_ANSWERS.get, True, 0.25)
+                                            break
+                                        except queue.Empty:
+                                            pass
+                                    if answer not in choices:
+                                        await self._respond(call, {"ok": False, "status": "no_answer", "message": "The user did not choose an answer. Do not assume permission for a consequential action."})
+                                    else:
+                                        self.overlay.show("working", "Continuing")
+                                        await self._respond(call, {"ok": True, "answer": answer, "message": f"The user chose: {answer}. Continue the task using that choice."})
+                                self._last_activity = time.perf_counter()
+                                continue
                             if name == "done":
                                 if getattr(self, "_stale_task", False):
                                     self._stale_task = False
@@ -8076,11 +8117,19 @@ class StdoutStatus:
                     on_stop()
                 elif cmd in ("mute", "unmute") and self.on_mute is not None:
                     self.on_mute(cmd == "mute")
+                elif cmd.startswith("choice:"):
+                    try:
+                        _USER_ANSWERS.put_nowait(json.loads(cmd[7:]))
+                    except Exception:
+                        pass
         threading.Thread(target=watch, daemon=True).start()
 
     def show(self, state: str | None = None, caption: str | None = None) -> None:
         msg = {k: v for k, v in (("state", state), ("caption", caption)) if v is not None}
         print("@@status " + json.dumps(msg), flush=True)
+
+    def ask(self, question: str, choices: list[str]) -> None:
+        print("@@status " + json.dumps({"state": "question", "question": question, "choices": choices}), flush=True)
 
     def close(self, delay: float = 0.0) -> None:
         pass
