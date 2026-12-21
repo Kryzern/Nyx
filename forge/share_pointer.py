@@ -89,6 +89,16 @@ def geometry(rects,device="cuda"):
     return torch.cat((middle,size,first,torch.full_like(first,len(r)/16)),1)
 
 
+def trim(net):
+    """Drop what a pointer never runs: decoder layers past the exit and the text output matrix."""
+    model = net.model
+    model.core.language_model.layers = model.core.language_model.layers[:net.depth]
+    model.layers = model.core.language_model.layers
+    model.net.lm_head = nn.Identity()
+    torch.cuda.empty_cache()
+    return net
+
+
 class SharePointer(TilePointer):
     def __init__(self,net,alone=False,**kwargs):
         super().__init__(net,**kwargs)

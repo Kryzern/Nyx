@@ -14,7 +14,7 @@ from phase4b_eval import targets
 from phase8_data import ROOT as CUA
 from phase8_tiles import pro
 from region_data import ROOT as ATLAS, SCREENS, atomic
-from share_pointer import SharePointer
+from share_pointer import SharePointer, trim
 
 
 OUT = Path(__file__).resolve().parents[1]/"results"/"nyx_phase8"/"share"
@@ -89,7 +89,7 @@ def part_rows(source):
 def benchmark(args):
     """Score a saved checkpoint. Nothing here selects or tunes."""
     folder = OUT/args.name
-    pointer = SharePointer(engine(),alone=args.alone)
+    pointer = SharePointer(trim(engine()),alone=args.alone)
     if args.bench!="start":
         ck = torch.load(folder/"best.pt",map_location="cuda",weights_only=True)
         if ck["args"]["alone"]!=args.alone:
@@ -111,7 +111,7 @@ def main(args):
     rows = rows[:args.screens]
     folder = OUT/args.name
     folder.mkdir(parents=True,exist_ok=True)
-    pointer = SharePointer(engine(),alone=args.alone)
+    pointer = SharePointer(trim(engine()),alone=args.alone)
     net = pointer.net
     heads = [*net.probes.parameters(),*net.spatial.parameters()]
     for p in net.model.net.parameters():
@@ -173,6 +173,8 @@ if __name__=="__main__":
     p.add_argument("--seed",type=int,default=17)
     p.add_argument("--bench",choices=("best","start"))
     options = p.parse_args()
+    # Windows silently spills past VRAM into system RAM. Recycle cached blocks instead.
+    torch.cuda.set_per_process_memory_fraction(.84)
     if options.bench:
         torch.set_num_threads(3)
         benchmark(options)
