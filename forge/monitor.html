@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nyx forge / motor a</title>
+<style>
+@font-face{font-family:'Outfit';src:url('/fonts/outfit.woff2') format('woff2');font-weight:400 800;font-style:normal;font-display:swap}
+@font-face{font-family:'Inter';src:url('/fonts/inter.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap}
+:root{
+  color-scheme:dark;
+  --bg:#0a0a0b;
+  --panel:#111113;
+  --line:#1f1f23;
+  --line2:#2c2c32;
+  --text:#f4f4f5;
+  --muted:#8e8e96;
+  --dim:#5c5c64;
+  --ember:#ff4d00;
+  --ember2:#ff7326;
+  --amber:#f59e0b;
+  --red:#ef4444;
+  --blue:#3b82f6;
+  --slate:#52525b;
+  --display:'Outfit','Inter',system-ui,sans-serif;
+  --sans:'Inter',system-ui,sans-serif;
+  --mono:'Cascadia Mono',Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{
+  margin:0;min-height:100vh;color:var(--text);
+  font:14px/1.45 var(--sans);
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+  background:var(--bg);
+}
+button{font:inherit;color:inherit}
+h1,h2,p{margin:0}
+.shell{width:min(1320px,calc(100% - 32px));margin:0 auto;padding-bottom:40px}
+
+.topbar{
+  height:60px;display:flex;align-items:center;justify-content:space-between;gap:20px;
+  border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:22px;height:22px;flex:none}
+.brand b{font-family:var(--display);font-size:18px;font-weight:700;letter-spacing:-.03em}
+.brand span{color:var(--muted);font-size:13px;margin-left:2px}
+.topmeta{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.meta{display:flex;align-items:baseline;gap:6px;font-size:12.5px}
+.meta span{color:var(--muted)}
+.meta strong{font-weight:600;white-space:nowrap}
+.ok{color:var(--ember2)}.warn{color:var(--amber)}.bad{color:var(--red)}
+.backlink{
+  font-size:12.5px;color:var(--muted);text-decoration:none;
+  border:1px solid var(--line2);padding:4px 10px;border-radius:6px;background:var(--panel);
+}
+.backlink:hover{color:var(--text);border-color:var(--ember)}
+
+/* Flat, compact status strip — no nested cards or giant hero */
+.hero{padding:18px 0 16px;border-bottom:1px solid var(--line)}
+.herogrid{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap}
+h1{font-family:var(--display);font-size:24px;line-height:1.15;letter-spacing:-.03em;font-weight:700}
+.status p{max-width:68ch;margin-top:4px;color:var(--muted);font-size:13px}
+.status.training h1{color:var(--ember2)}
+.status.stale h1{color:var(--amber)}
+.status.failed h1{color:var(--red)}
+
+.runnums{display:flex;gap:28px;flex-wrap:wrap}
+.runnum{min-width:0}
+.runnum span{display:block;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+.runnum strong{display:block;margin-top:2px;font-family:var(--display);font-size:20px;font-weight:700;letter-spacing:-.025em;color:var(--ember2)}
+#deadline{font-size:15px;font-weight:600;color:var(--text);margin-top:5px}
+
+.progresszone{margin-top:14px}
+.progresscopy{display:flex;justify-content:space-between;gap:16px;margin-bottom:6px;color:var(--muted);font-size:12px}
+.track{height:4px;border-radius:2px;background:#1c1c20;overflow:hidden}
+.fill{width:0%;height:100%;background:var(--ember);transition:width 220ms ease}
+
+/* Main workspace grid */
+.maingrid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px;margin-top:18px;align-items:start}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:14px;min-width:0}
+.side>section:first-child{grid-column:1/-1}
+.lower{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:14px;margin-top:14px;align-items:start}
+.history{grid-column:1/-1}
+
+.panel{border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.inner{padding:18px 20px}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px 0;flex-wrap:wrap}
+.phead h2,.inner>h2{font-family:var(--display);font-size:15.5px;font-weight:650;letter-spacing:-.015em}
+.phead p,.intro{margin-top:3px;color:var(--muted);font-size:12.5px}
+
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.seg{display:inline-flex;overflow:hidden;border:1px solid var(--line2);border-radius:6px;background:var(--bg)}
+.seg button{border:0;padding:5px 10px;color:var(--muted);background:transparent;cursor:pointer;font-size:12px;font-weight:500}
+.seg button+button{border-left:1px solid var(--line2)}
+.seg button.active{color:#fff;background:var(--ember);font-weight:600}
+
+.chartbox{position:relative;height:340px;margin:12px 12px 0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#0d0d0f}
+.chartbox canvas,.sparkbox canvas{display:block;width:100%;height:100%;cursor:crosshair;touch-action:pan-y}
+.chartfoot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 20px 14px;color:var(--muted);font-size:12px}
+.textaction{border:0;padding:0;color:var(--ember2);background:transparent;cursor:pointer;font-size:12px;font-weight:550}
+.textaction:hover{text-decoration:underline}
+.empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:var(--muted);text-align:center;pointer-events:none}
+.empty[hidden]{display:none}
+.tooltip{position:absolute;z-index:3;min-width:164px;padding:8px 10px;border:1px solid var(--line2);border-radius:6px;background:#111113;pointer-events:none;opacity:0;transform:translate(12px,12px);transition:opacity 100ms ease}
+.tooltip.visible{opacity:1}
+.tooltip strong{display:block;margin-bottom:4px;color:var(--ember2);font-size:12px}
+.tooltip div{display:flex;justify-content:space-between;gap:14px;color:var(--muted);font-size:12px}
+.tooltip b{color:var(--text);font-weight:550}
+
+.big{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.big span{color:var(--muted);font-size:12px}
+.big strong{font-family:var(--display);font-size:clamp(1.3rem,1.75vw,1.75rem);line-height:1;font-weight:700;letter-spacing:-.03em;color:var(--ember2);white-space:nowrap}
+.big strong.muted{color:var(--muted)}
+
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin:12px 0 0}
+.grid2 div{min-width:0}
+dt{color:var(--muted);font-size:11.5px}
+dd{margin:2px 0 0;font-size:13px;font-weight:550;overflow-wrap:anywhere}
+
+.phaseline{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.phaseline strong{font-family:var(--display);font-size:19px;font-weight:650;letter-spacing:-.025em}
+.state{font-size:12.5px;font-weight:600;white-space:nowrap}
+.state.training{color:var(--ember2)}.state.finished{color:var(--blue)}.state.failed{color:var(--red)}.state.stale,.state.stopped,.state.plateau,.state.waiting{color:var(--amber)}
+
+.sparkbox{position:relative;height:90px;margin-top:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.legend{display:flex;gap:14px;margin-top:8px;color:var(--muted);font-size:11.5px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:8px;height:8px;border-radius:2px;background:var(--ember)}
+.legend span:nth-child(2) i{background:var(--blue)}
+
+.rows{display:grid;margin-top:10px}
+.row{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row span{color:var(--muted);font-size:13px}
+.row strong{font-size:13px;font-weight:600;text-align:right}
+.note{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+
+.bench{margin-top:12px;display:grid;gap:12px}
+.brow{display:grid;gap:5px}
+.blabel{display:flex;align-items:baseline;justify-content:space-between;gap:14px;font-size:13px}
+.blabel strong{font-weight:550}
+.blabel span{font-weight:650}
+.bar{height:12px;border-radius:3px;background:#1a1a1e;overflow:hidden}
+.bar i{display:block;width:0%;height:100%;border-radius:3px;transition:width 220ms ease}
+.bar .model{background:var(--ember)}
+.bar .velocity{background:var(--blue)}
+.bar .static{background:var(--slate)}
+.localstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.localstate{margin-top:8px;font-size:12.5px;font-weight:550;color:var(--muted)}
+.localstate.fresh{color:var(--ember2)}.localstate.stale{color:var(--amber)}
+
+.tablewrap{overflow-x:auto;margin-top:10px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){text-align:left}
+th{color:var(--muted);font-size:11.5px;font-weight:550;text-transform:uppercase;letter-spacing:.04em}
+td{font-size:12.5px;font-weight:500}
+td:first-child,td:nth-child(4),td:nth-child(5),td:nth-child(6),td:nth-child(7),td:nth-child(8){font-family:var(--mono);font-size:12px}
+tbody tr:last-child td{border-bottom:0}
+.tstatus{font-weight:600}
+.tstatus.training{color:var(--ember2)}.tstatus.finished{color:var(--blue)}.tstatus.failed{color:var(--red)}.tstatus.stopped,.tstatus.plateau{color:var(--amber)}
+.emptyrow td{text-align:center;color:var(--muted);padding:20px 12px}
+
+footer{display:flex;justify-content:space-between;gap:16px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;flex-wrap:wrap}
+
+@media(max-width:1060px){.maingrid,.lower{grid-template-columns:1fr}}
+@media(max-width:680px){.topbar{height:auto;padding:12px 0;flex-direction:column;align-items:flex-start}.side{grid-template-columns:1fr}.localstats{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main class="shell">
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M33.5 3.5C35.6 13.4 48.5 19.6 48.5 36.4C48.5 48.6 41.1 58.5 32 58.5C22.9 58.5 15.5 48.6 15.5 37.2C15.5 28.6 19.6 22.4 24.6 17.6C24.3 23.3 26.2 27.4 29.4 29.6C28.4 20.6 29.9 11 33.5 3.5Z" fill="#FF4500"/><path d="M33.2 27.2C35.2 33.4 41.4 36.9 41.4 44.6C41.4 50.6 37.2 54.6 32 54.6C26.8 54.6 22.6 50.7 22.6 45.2C22.6 40.6 25 37.6 27.6 35C27.9 38.4 29.3 40.4 31.2 41.4C30.7 36.5 31.4 31.4 33.2 27.2Z" fill="#FF7A1A"/></svg>
+    <b>nyx forge</b><span>/ Motor A</span>
+  </div>
+  <div class="topmeta">
+    <a class="backlink" href="/">← Overview</a>
+    <div class="meta"><span>API</span><strong id="api" class="warn">Waiting</strong></div>
+    <div class="meta"><span>Sync</span><strong id="sync">n/a</strong></div>
+    <div class="meta"><span>Refresh</span><strong id="refresh">n/a</strong></div>
+  </div>
+</header>
+
+<section class="hero" aria-labelledby="title">
+  <div class="herogrid">
+    <div class="status" id="statusbox" aria-live="polite">
+      <h1 id="title">Waiting for telemetry</h1>
+      <p id="detail">Polling /api/status every 5 seconds.</p>
+    </div>
+    <div class="runnums">
+      <div class="runnum"><span>Step</span><strong id="step">n/a</strong></div>
+      <div class="runnum"><span>Target</span><strong id="target">n/a</strong></div>
+      <div class="runnum"><span>Deadline</span><strong id="deadline">n/a</strong></div>
+    </div>
+  </div>
+  <div class="progresszone">
+    <div class="progresscopy"><span id="progresslabel">No measured progress</span><span id="deadlinelabel">Deadline not measured</span></div>
+    <div class="track"><div class="fill" id="fill"></div></div>
+  </div>
+</section>
+
+<div class="maingrid">
+  <section class="panel" aria-labelledby="losstitle">
+    <div class="phead">
+      <div><h2 id="losstitle">Loss trajectory</h2><p>Drag to pan, scroll to zoom, double-click to reset.</p></div>
+      <div class="tools">
+        <div class="seg" aria-label="X axis"><button class="active" data-x="step">Step</button><button data-x="time">Time</button></div>
+        <div class="seg" aria-label="Y scale"><button class="active" data-y="linear">Linear</button><button data-y="log">Log</button></div>
+      </div>
+    </div>
+    <div class="chartbox"><canvas id="losschart" tabindex="0" role="img" aria-label="Interactive measured loss chart"></canvas><div class="empty" id="lossempty">Waiting for loss measurements</div><div class="tooltip" id="tip"></div></div>
+    <div class="chartfoot"><span id="range">No measured range</span><button class="textaction" id="reset">Reset view</button></div>
+  </section>
+
+  <div class="side">
+    <section class="panel"><div class="inner"><h2>Current phase</h2><div class="phaseline"><strong id="phase">Not measured</strong><span class="state waiting" id="phasestate">waiting</span></div><dl class="grid2"><div><dt>Progress</dt><dd id="phaseprogress">n/a</dd></div><div><dt>Elapsed</dt><dd id="elapsed">n/a</dd></div><div><dt>To deadline</dt><dd id="timeleft">n/a</dd></div><div><dt>Last metric</dt><dd id="metricage">n/a</dd></div><div><dt>Reason</dt><dd id="reason">Not reported</dd></div><div><dt>Metric time</dt><dd id="metrictime">n/a</dd></div></dl></div></section>
+    <section class="panel"><div class="inner"><h2>Validation</h2><div class="big"><span>Hit ≤ 5 px</span><strong id="hit" class="muted">n/a</strong></div><div class="sparkbox"><canvas id="vchart" role="img" aria-label="Hit and false action trend"></canvas><div class="empty" id="vempty">Waiting</div></div><div class="legend"><span><i></i>Hit</span><span><i></i>False action</span></div><dl class="grid2"><div><dt>False action</dt><dd id="falseaction">n/a</dd></div><div><dt>Pos error</dt><dd id="err">n/a</dd></div></dl></div></section>
+    <section class="panel"><div class="inner"><h2>Throughput</h2><div class="big"><span>Rate</span><strong id="clips_s" class="muted">n/a</strong></div><dl class="grid2"><div><dt>Clips</dt><dd id="clips">n/a</dd></div><div><dt>Frames</dt><dd id="frames">n/a</dd></div><div><dt>Batch</dt><dd id="batch">n/a</dd></div><div><dt>VRAM</dt><dd id="vram">n/a</dd></div><div><dt>Params</dt><dd id="params">n/a</dd></div><div><dt>GPU util</dt><dd id="gpu">n/a</dd></div></dl></div></section>
+  </div>
+</div>
+
+<div class="lower">
+  <section class="panel"><div class="inner"><h2>5070 Ti challenge</h2><p class="intro">Future contact within 5 px with distractors, occlusions, and no-action trials.</p><div class="localstate" id="localstate">Not measured</div><div class="bench"><div class="brow"><div class="blabel"><strong>Model hit</strong><span id="lhit">n/a</span></div><div class="bar"><i class="model" id="lhitbar"></i></div></div><div class="brow"><div class="blabel"><strong>Velocity baseline</strong><span id="bhit">n/a</span></div><div class="bar"><i class="velocity" id="bhitbar"></i></div></div><div class="brow"><div class="blabel"><strong>Last position</strong><span id="shit">n/a</span></div><div class="bar"><i class="static" id="shitbar"></i></div></div></div><dl class="localstats"><div><dt>Step</dt><dd id="lstep">n/a</dd></div><div><dt>False action</dt><dd id="lfalse">n/a</dd></div><div><dt>Pos error</dt><dd id="lerr">n/a</dd></div><div><dt>p50</dt><dd id="p50">n/a</dd></div><div><dt>p95</dt><dd id="p95">n/a</dd></div><div><dt>Measured</dt><dd id="ltime">n/a</dd></div></dl></div></section>
+  <section class="panel"><div class="inner"><h2>Checkpoint & sync</h2><div class="rows"><div class="row"><span>Downloaded locally</span><strong id="cplocal" class="ok">n/a</strong></div><div class="row"><span>Latest remote</span><strong id="cpremote">n/a</strong></div><div class="row"><span>Gap</span><strong id="cpgap">n/a</strong></div><div class="row"><span>Sync age</span><strong id="cpsync">n/a</strong></div><div class="row"><span>Payload time</span><strong id="payload">n/a</strong></div><div class="row"><span>Rate</span><strong id="rate">n/a</strong></div><div class="row"><span>Starting balance</span><strong id="balance">n/a</strong></div></div><p class="note">No running cost is extrapolated while the VM remains assigned.</p></div></section>
+  <section class="panel history"><div class="inner"><h2>Run history</h2><div class="tablewrap"><table><thead><tr><th>Time</th><th>Status</th><th>Phase</th><th>Step</th><th>Loss</th><th>Hit</th><th>Clips/s</th><th>Checkpoint</th></tr></thead><tbody id="history"><tr class="emptyrow"><td colspan="8">Waiting for measurements</td></tr></tbody></table></div></div></section>
+</div>
+
+<footer><span>GET /api/status · Read-only local telemetry</span><span>5s poll · 90s stale threshold</span></footer>
+</main>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id),pollMs=5000,staleAfter=90;
+const ids=['api','sync','refresh','statusbox','title','detail','step','target','deadline','progresslabel','deadlinelabel','fill','losschart','lossempty','tip','range','reset','phase','phasestate','phaseprogress','elapsed','timeleft','metricage','reason','metrictime','hit','vchart','vempty','falseaction','err','clips_s','clips','frames','batch','vram','params','gpu','localstate','lhit','lhitbar','bhit','bhitbar','shit','shitbar','lstep','lfalse','lerr','p50','p95','ltime','cplocal','cpremote','cpgap','cpsync','payload','rate','balance','history'];
+const el=Object.fromEntries(ids.map(id=>[id,$(id)]));
+const n0=new Intl.NumberFormat(undefined,{maximumFractionDigits:0}),n1=new Intl.NumberFormat(undefined,{maximumFractionDigits:1}),n2=new Intl.NumberFormat(undefined,{maximumFractionDigits:2}),sig=new Intl.NumberFormat(undefined,{maximumSignificantDigits:4}),comp=new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}),clock=new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit'}),datef=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+const num=v=>typeof v==='number'&&Number.isFinite(v)?v:null,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fi=v=>num(v)===null?'n/a':n0.format(num(v)),fc=v=>num(v)===null?'n/a':comp.format(num(v)),f2=v=>num(v)===null?'n/a':n2.format(num(v)),fl=v=>num(v)===null?'n/a':sig.format(num(v)),pct=v=>num(v)===null?'n/a':n1.format(num(v)*100)+'%',ms=v=>num(v)===null?'n/a':n1.format(num(v))+' ms',px=v=>num(v)===null?'n/a':n2.format(num(v))+' px',money=v=>num(v)===null?'n/a':num(v).toFixed(2);
+const tc=v=>num(v)===null?'n/a':clock.format(new Date(num(v)*1000)),td=v=>num(v)===null?'n/a':datef.format(new Date(num(v)*1000));
+function dur(s){if(!Number.isFinite(s))return'n/a';let z=s<0?'-':'',total=Math.round(Math.abs(s));if(total<90)return z+total+' s';let m=Math.floor(total/60),ss=total%60;if(m<90)return z+m+'m '+ss+'s';let h=Math.floor(m/60);if(h<48)return z+h+'h '+(m%60)+'m';return z+Math.floor(h/24)+'d '+(h%24)+'h'}
+function age(ts,now){ts=num(ts);if(ts===null)return'n/a';let a=now-ts;if(a<-5)return'timestamp ahead';if(a<5)return'just now';return dur(a)+' ago'}
+const S={data:null,error:null,lastOk:null,offset:0,inFlight:false,history:[],current:null};const now=()=>Date.now()/1000+S.offset;
+function set(id,v){if(el[id].textContent!==v)el[id].textContent=v}
+function rows(d){let h=d&&Array.isArray(d.history)?d.history.filter(x=>x&&typeof x==='object'):[];return h.map((r,i)=>({r,i})).sort((a,b)=>((num(a.r.ts)??-1)-(num(b.r.ts)??-1))||((num(a.r.step)??-1)-(num(b.r.step)??-1))||a.i-b.i).map(x=>x.r)}
+function cls(s){s=String(s||'unknown').toLowerCase();return['training','finished','failed','stopped','plateau'].includes(s)?s:'unknown'}
+function stale(ts,active=true){ts=num(ts);return ts!==null&&active&&now()-ts>staleAfter}
+async function poll(){if(S.inFlight)return;S.inFlight=true;try{let r=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout?AbortSignal.timeout(4500):undefined,headers:{accept:'application/json'}});if(!r.ok)throw new Error('HTTP '+r.status);let d=await r.json(),t=Date.now()/1000;S.data=d;S.lastOk=t;S.error=null;S.offset=num(d.now)!==null?num(d.now)-t:0}catch(e){S.error=e&&e.message?e.message:'request failed'}finally{S.inFlight=false;render()}}
+function render(){S.history=rows(S.data);S.current=S.history.at(-1)||null;header();summary();phase();validation();throughput();localPanel();checkpoint();historyTable();lossPoints();drawLoss()}
+function header(){let ok=!S.error&&S.lastOk!==null;set('api',ok?'Connected':S.error?'Unreachable':'Waiting');el.api.className=ok?'ok':S.error?'bad':'warn';set('refresh',S.lastOk?clock.format(new Date(S.lastOk*1000)):'n/a');let sy=S.data?num(S.data.synced):null;set('sync',sy===null?'n/a':age(sy,now()))}
+function summary(){let c=S.current,t='Waiting for telemetry',d='Polling /api/status every 5 seconds.';el.statusbox.className='status';if(S.error&&!S.data)d='API unreachable ('+S.error+'). Retrying every 5 seconds.';if(c){let ts=num(c.ts),status=String(c.status||'unknown').toLowerCase(),st=stale(ts,status==='training'),parts=[];if(num(c.step)!==null)parts.push('step '+fi(c.step));if(num(c.loss)!==null)parts.push('loss '+fl(c.loss));if(ts!==null)parts.push(age(ts,now()));if(st){t='Telemetry stale';d='Last metric '+dur(now()-ts)+' old.';el.statusbox.classList.add('stale')}else if(status==='training'){t='Training in progress';d='Motor A · '+parts.join(' · ');el.statusbox.classList.add('training')}else if(status==='finished'){t='Training finished';d='Finished · '+parts.join(' · ')}else if(status==='failed'){t='Training failed';d='Failed · '+parts.join(' · ')+(c.reason?' · '+c.reason:'');el.statusbox.classList.add('failed')}else{t=status==='plateau'?'Plateau detected':status==='stopped'?'Training stopped':'Run state measured';d=parts.join(' · ')+(c.reason?' · '+c.reason:'')}}set('title',t);set('detail',d);let step=c?num(c.step):null,target=c?num(c.steps):null,dl=c?num(c.deadline):null;set('step',fi(step));set('target',fi(target));set('deadline',td(dl));if(step!==null&&target>0){let pc=clamp(step/target*100,0,100);el.fill.style.width=pc+'%';set('progresslabel',n1.format(pc)+'% of target steps')}else{el.fill.style.width='0%';set('progresslabel','No measured progress')}set('deadlinelabel',dl===null?'Deadline not measured':dl-now()>=0?dur(dl-now())+' left':'deadline passed '+dur(now()-dl)+' ago')}
+function phase(){let c=S.current,ts=c?num(c.ts):null,status=c?String(c.status||'waiting').toLowerCase():'waiting',st=stale(ts,status==='training');set('phase',c&&c.phase?String(c.phase):'Not measured');set('phasestate',st?'stale':status);el.phasestate.className='state '+(st?'stale':cls(status)==='unknown'?'waiting':cls(status));let step=c?num(c.step):null,target=c?num(c.steps):null,start=c?num(c.start):null,dl=c?num(c.deadline):null;set('phaseprogress',step!==null&&target>0?fi(step)+' / '+fi(target)+' ('+n1.format(clamp(step/target*100,0,100))+'%)':'n/a');set('elapsed',ts!==null&&start!==null?dur(ts-start):'n/a');set('timeleft',dl!==null?dur(dl-now()):'n/a');set('metricage',age(ts,now()));set('metrictime',td(ts));set('reason',c&&c.reason?String(c.reason):'Not reported')}
+function validation(){let c=S.current,hit=c?num(c.hit):null;set('hit',pct(hit));el.hit.className=hit===null?'muted':'';set('falseaction',c?pct(c.false_action):'n/a');set('err',c?px(c.err_px):'n/a');drawValidation()}
+function throughput(){let c=S.current,r=c?num(c.clips_s):null;set('clips_s',r===null?'n/a':n2.format(r)+' /s');el.clips_s.className=r===null?'muted':'';set('clips',c?fc(c.clips):'n/a');set('frames',c?fc(c.frames):'n/a');set('batch',c?fi(c.batch):'n/a');set('vram',c&&num(c.vram_gb)!==null?n1.format(c.vram_gb)+' GB':'n/a');set('params',c?fc(c.params):'n/a');set('gpu',c&&num(c.gpu_util)!==null?n1.format(c.gpu_util)+'%':'n/a')}
+function bar(id,v){v=num(v);el[id].style.width=v===null?'0%':clamp(v,0,1)*100+'%'}
+function localPanel(){let l=S.data&&S.data.local&&typeof S.data.local==='object'?S.data.local:null;if(!l){set('localstate','Not measured');el.localstate.className='localstate'}else{let ts=num(l.ts),st=stale(ts);set('localstate',ts===null?'Measured time missing':st?'Stale · '+age(ts,now()):'Measured '+age(ts,now()));el.localstate.className='localstate '+(st?'stale':'fresh')}set('lhit',pct(l?l.hit:null));set('bhit',pct(l?l.baseline_hit:null));set('shit',pct(l?l.static_hit:null));bar('lhitbar',l?l.hit:null);bar('bhitbar',l?l.baseline_hit:null);bar('shitbar',l?l.static_hit:null);set('lstep',l?fi(l.step):'n/a');set('lfalse',l?pct(l.false_action):'n/a');set('lerr',l?px(l.err_px):'n/a');set('p50',l?ms(l.p50_ms):'n/a');set('p95',l?ms(l.p95_ms):'n/a');set('ltime',l?age(l.ts,now()):'n/a')}
+function checkpoint(){let d=S.data||{},c=S.current||{},lc=num(d.checkpoint_step),rc=num(c.checkpoint);set('cplocal',fi(lc));set('cpremote',fi(rc));if(lc!==null&&rc!==null){let gap=rc-lc;set('cpgap',gap===0?'in sync':(gap>0?'+':'')+fi(gap)+' steps');el.cpgap.className=gap===0?'ok':'warn'}else{set('cpgap','n/a');el.cpgap.className=''}let sy=num(d.synced);set('cpsync',age(sy,now()));set('payload',td(d.now));set('rate',num(d.rate)!==null?money(d.rate)+'/h':'n/a');set('balance',money(d.balance))}
+function historyTable(){if(!S.history.length){el.history.innerHTML='<tr class="emptyrow"><td colspan="8">Waiting for measurements</td></tr>';return}el.history.innerHTML=S.history.slice(-9).reverse().map(r=>{let st=String(r.status||'unknown').toLowerCase(),cl=cls(st);return'<tr><td>'+esc(tc(r.ts))+'</td><td><span class="tstatus '+cl+'">'+esc(st[0].toUpperCase()+st.slice(1))+'</span></td><td>'+esc(r.phase||'n/a')+'</td><td>'+esc(fi(r.step))+'</td><td>'+esc(fl(r.loss))+'</td><td>'+esc(pct(r.hit))+'</td><td>'+esc(f2(r.clips_s))+'</td><td>'+esc(fi(r.checkpoint))+'</td></tr>'}).join('')}
+function ctx2(canvas){let r=canvas.getBoundingClientRect(),d=Math.max(1,devicePixelRatio||1),w=Math.max(1,r.width),h=Math.max(1,r.height);if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}let c=canvas.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);return[c,w,h]}
+function drawValidation(){let pts=S.history.map(r=>({step:num(r.step),hit:num(r.hit),fa:num(r.false_action)})).filter(p=>p.step!==null&&(p.hit!==null||p.fa!==null));if(!pts.length){el.vempty.hidden=false;return}el.vempty.hidden=true;let[c,w,h]=ctx2(el.vchart),xs=pts.map(p=>p.step),lo=Math.min(...xs),hi=Math.max(...xs);if(lo===hi){lo--;hi++}let L=34,R=8,T=9,B=17,x=v=>L+(v-lo)/(hi-lo)*(w-L-R),y=v=>T+(1-clamp(v,0,1))*(h-T-B);c.font='11px Inter,system-ui,sans-serif';c.lineWidth=1;c.strokeStyle='#1f1f23';c.fillStyle='#8e8e96';[0,.5,1].forEach(v=>{c.beginPath();c.moveTo(L,y(v));c.lineTo(w-R,y(v));c.stroke();c.textAlign='right';c.textBaseline='middle';c.fillText(v*100+'%',L-5,y(v))});function line(k,color){let a=pts.filter(p=>p[k]!==null);if(!a.length)return;c.beginPath();a.forEach((p,i)=>i?c.lineTo(x(p.step),y(p[k])):c.moveTo(x(p.step),y(p[k])));c.strokeStyle=color;c.lineWidth=1.8;c.stroke()}line('hit','#ff4d00');line('fa','#3b82f6')}
+const C={xmode:'step',yscale:'linear',pts:[],view:null,user:false,hover:null,drag:null};
+function lossPoints(){C.pts=S.history.map((r,i)=>({loss:num(r.loss),step:num(r.step),ts:num(r.ts),i,phase:r.phase||'',hit:num(r.hit)})).filter(p=>p.loss!==null&&p.step!==null&&p.ts!==null).sort((a,b)=>a.ts-b.ts||a.step-b.step);if(!C.user)C.view=null}
+function xv(p){return C.xmode==='step'?p.step:p.ts}
+function okp(p){return C.yscale==='log'?p.loss>0:true}
+function full(){let a=C.pts.filter(okp).map(xv);if(!a.length)return null;let lo=Math.min(...a),hi=Math.max(...a);if(lo===hi){let z=C.xmode==='step'?1:60;lo-=z;hi+=z}return{lo,hi}}
+function clampView(v,f){if(!v)return null;let fs=f.hi-f.lo,span=clamp(v.hi-v.lo,Math.max(fs/1200,C.xmode==='step'?1:5),fs*1.15),lo=v.lo;if(span>=fs)return{lo:f.lo,hi:f.hi};lo=clamp(lo,f.lo,f.hi-span);return{lo,hi:lo+span}}
+function ticks(lo,hi,n=5){if(lo===hi)return[];let rough=(hi-lo)/n,mag=10**Math.floor(Math.log10(rough)),norm=rough/mag,step=(norm<1?1:norm<2?2:norm<5?5:10)*mag,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+step*.001;v+=step)out.push(v);return out}
+function ax(v){return C.xmode==='step'?Math.abs(v)>=1e4?comp.format(v):n0.format(v):clock.format(new Date(v*1000))}
+function ly(v){if(v>=100)return n0.format(v);if(v>=1)return n1.format(v);if(v===0)return'0';return v<.01?v.toExponential(0):n2.format(v)}
+function geom(w,h){return{l:52,r:16,t:14,b:30,w:w-68,h:h-44}}
+function drawLoss(){let[c,w,h]=ctx2(el.losschart),g=geom(w,h),all=C.pts.filter(okp),f=full();if(!all.length||!f){el.lossempty.hidden=false;set('lossempty',C.pts.length&&C.yscale==='log'?'Log scale requires positive loss values':'Waiting for loss measurements');set('range','No measured range');hideTip();return}el.lossempty.hidden=true;if(!C.view)C.view={...f};C.view=clampView(C.view,f);let ys=all.map(p=>p.loss),ymin=Math.min(...ys),ymax=Math.max(...ys);if(ymin===ymax){let z=Math.max(Math.abs(ymin)*.08,.01);ymin=C.yscale==='log'?ymin/2:Math.max(0,ymin-z);ymax+=z}else{let z=(ymax-ymin)*.1;if(C.yscale==='linear')ymin=Math.max(0,ymin-z);ymax+=z}let yt=v=>C.yscale==='log'?Math.log10(Math.max(v,1e-12)):v,y0=yt(ymin),y1=yt(ymax);if(y0===y1){y0--;y1++}let x0=C.view.lo,x1=C.view.hi,X=x=>g.l+(x-x0)/(x1-x0)*g.w,Y=v=>g.t+(1-(yt(v)-y0)/(y1-y0))*g.h;
+c.font='11.5px Inter,system-ui,sans-serif';c.lineWidth=1;c.textBaseline='middle';c.textAlign='right';c.strokeStyle='#1b1b1f';c.fillStyle='#8e8e96';(C.yscale==='log'?ticks(y0,y1,4).map(v=>10**v):ticks(ymin,ymax,4)).forEach(t=>{let y=Y(t);c.beginPath();c.moveTo(g.l,y);c.lineTo(w-g.r,y);c.stroke();c.fillText(ly(t),g.l-8,y)});c.textAlign='center';c.textBaseline='top';ticks(x0,x1,5).forEach(t=>{let x=X(t);c.strokeStyle='#17171a';c.beginPath();c.moveTo(x,g.t);c.lineTo(x,g.t+g.h);c.stroke();c.fillStyle='#8e8e96';c.fillText(ax(t),x,g.t+g.h+8)});
+c.save();c.beginPath();c.rect(g.l,g.t,g.w,g.h);c.clip();let ordered=all.slice().sort((a,b)=>a.ts-b.ts),segs=[],seg=[],last=null;ordered.forEach(p=>{let x=xv(p);if(last!==null&&x<last){if(seg.length)segs.push(seg);seg=[]}seg.push(p);last=x});if(seg.length)segs.push(seg);segs.forEach(s=>{if(s.length<2)return;c.beginPath();s.forEach((p,i)=>i?c.lineTo(X(xv(p)),Y(p.loss)):c.moveTo(X(xv(p)),Y(p.loss)));c.strokeStyle='#ff4d00';c.lineWidth=2;c.lineJoin='round';c.stroke();let fg=c.createLinearGradient(0,g.t,0,g.t+g.h);fg.addColorStop(0,'rgba(255,77,0,.14)');fg.addColorStop(1,'rgba(255,77,0,0)');c.lineTo(X(xv(s.at(-1))),g.t+g.h);c.lineTo(X(xv(s[0])),g.t+g.h);c.closePath();c.fillStyle=fg;c.fill()});
+let vis=all.filter(p=>xv(p)>=x0&&xv(p)<=x1);let latest=vis.at(-1)||all.at(-1);if(latest){c.beginPath();c.arc(X(xv(latest)),Y(latest.loss),3.5,0,7);c.fillStyle='#ff7326';c.fill()}let hv=C.hover!==null?all.find(p=>p.i===C.hover):null;if(hv&&xv(hv)>=x0&&xv(hv)<=x1){let x=X(xv(hv)),y=Y(hv.loss);c.strokeStyle='rgba(244,244,245,.28)';c.lineWidth=1;c.setLineDash([3,4]);c.beginPath();c.moveTo(x,g.t);c.lineTo(x,g.t+g.h);c.moveTo(g.l,y);c.lineTo(g.l+g.w,y);c.stroke();c.setLineDash([]);c.beginPath();c.arc(x,y,5,0,7);c.strokeStyle='#f4f4f5';c.stroke()}c.restore();c.strokeStyle='#242429';c.strokeRect(g.l,g.t,g.w,g.h);set('range',vis.length+' points · '+(C.xmode==='step'?'steps '+ax(x0)+'–'+ax(x1):ax(x0)+'–'+ax(x1))+(C.user?' · zoomed':''));if(hv)showTip(hv,X(xv(hv)),Y(hv.loss),w,h);else hideTip()}
+function showTip(p,x,y,w,h){el.tip.innerHTML='<strong>'+esc(p.phase||'measured point')+'</strong><div><span>Step</span><b>'+esc(fi(p.step))+'</b></div><div><span>Loss</span><b>'+esc(fl(p.loss))+'</b></div><div><span>Hit</span><b>'+esc(pct(p.hit))+'</b></div><div><span>Time</span><b>'+esc(tc(p.ts))+'</b></div>';el.tip.classList.add('visible');let tw=el.tip.offsetWidth||170,th=el.tip.offsetHeight||104,l=x+12,t=y-th-10;if(l+tw>w-8)l=x-tw-12;if(t<8)t=y+12;if(t+th>h-8)t=h-th-8;el.tip.style.transform='translate('+Math.max(8,l)+'px,'+Math.max(8,t)+'px)'}
+function hideTip(){el.tip.classList.remove('visible')}
+function nearest(mx){let f=full(),r=C.view||f;if(!r)return null;let w=el.losschart.clientWidth||1,h=el.losschart.clientHeight||1,g=geom(w,h),best=null,bd=1e9;C.pts.filter(okp).forEach(p=>{let x=xv(p);if(x<r.lo||x>r.hi)return;let px=g.l+(x-r.lo)/(r.hi-r.lo)*g.w,d=Math.abs(px-mx);if(d<bd){bd=d;best=p}});return bd<32?best:null}
+function setView(v){let f=full();if(!f)return;C.view=clampView(v,f);C.user=true;drawLoss()}
+function zoom(px,fac){let f=full();if(!f)return;let r=C.view||f,w=el.losschart.clientWidth||1,h=el.losschart.clientHeight||1,g=geom(w,h),fr=clamp((px-g.l)/g.w,0,1),center=r.lo+fr*(r.hi-r.lo),span=clamp((r.hi-r.lo)*fac,Math.max((f.hi-f.lo)/1200,C.xmode==='step'?1:5),(f.hi-f.lo)*1.15);setView({lo:center-fr*span,hi:center+(1-fr*span)})}
+function resetChart(){C.view=null;C.user=false;C.hover=null;drawLoss()}
+el.reset.addEventListener('click',resetChart);
+el.losschart.addEventListener('pointerdown',e=>{el.losschart.setPointerCapture(e.pointerId);let base=C.view||full();C.drag=base?{x:e.offsetX,range:{...base},moved:false}:null});
+el.losschart.addEventListener('pointermove',e=>{if(C.drag&&e.buttons){let g=geom(el.losschart.clientWidth||1,el.losschart.clientHeight||1),dx=e.offsetX-C.drag.x,scale=(C.drag.range.hi-C.drag.range.lo)/g.w;setView({lo:C.drag.range.lo-dx*scale,hi:C.drag.range.hi-dx*scale});return}let p=nearest(e.offsetX);C.hover=p?p.i:null;drawLoss()});
+['pointerup','pointercancel'].forEach(k=>el.losschart.addEventListener(k,()=>C.drag=null));
+el.losschart.addEventListener('pointerleave',e=>{if(!e.buttons){C.hover=null;drawLoss()}});
+el.losschart.addEventListener('wheel',e=>{e.preventDefault();zoom(e.offsetX,e.deltaY<0?.82:1.22)},{passive:false});
+el.losschart.addEventListener('dblclick',resetChart);
+el.losschart.addEventListener('keydown',e=>{if(e.key==='0'){resetChart();e.preventDefault()}if(e.key==='+'||e.key==='='){zoom((el.losschart.clientWidth||1)/2,.82);e.preventDefault()}if(e.key==='-'){zoom((el.losschart.clientWidth||1)/2,1.22);e.preventDefault()}if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;let a=C.pts.filter(okp).sort((x,y)=>xv(x)-xv(y));if(!a.length)return;let i=a.findIndex(p=>p.i===C.hover);i=i<0?(e.key==='ArrowRight'?0:a.length-1):clamp(i+(e.key==='ArrowRight'?1:-1),0,a.length-1);C.hover=a[i].i;drawLoss();e.preventDefault()});
+document.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{C.xmode=b.dataset.x;C.view=null;C.user=false;C.hover=null;document.querySelectorAll('[data-x]').forEach(x=>x.classList.toggle('active',x===b));drawLoss()}));
+document.querySelectorAll('[data-y]').forEach(b=>b.addEventListener('click',()=>{C.yscale=b.dataset.y;C.hover=null;document.querySelectorAll('[data-y]').forEach(x=>x.classList.toggle('active',x===b));drawLoss()}));
+new ResizeObserver(()=>{drawLoss();drawValidation()}).observe(el.losschart.parentElement);
+new ResizeObserver(()=>drawValidation()).observe(el.vchart.parentElement);
+setInterval(render,1000);setInterval(poll,pollMs);render();poll();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nyx forge</title>
+<style>
+@font-face{font-family:'Outfit';src:url('/fonts/outfit.woff2') format('woff2');font-weight:400 800;font-style:normal;font-display:swap}
+@font-face{font-family:'Inter';src:url('/fonts/inter.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap}
+:root{
+  --bg:#0a0a0b;
+  --panel:#111113;
+  --panel2:#161619;
+  --line:#1f1f23;
+  --line2:#2c2c32;
+  --ink:#f4f4f5;
+  --mute:#8e8e96;
+  --dim:#5c5c64;
+  --ember:#ff4d00;
+  --ember2:#ff7326;
+  --blue:#3b82f6;
+  --slate:#52525b;
+  --warn:#f59e0b;
+  --display:'Outfit','Inter',system-ui,sans-serif;
+  --sans:'Inter',system-ui,sans-serif;
+  --mono:'Cascadia Mono',Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font:14px/1.5 var(--sans);
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+main{width:min(1160px,92%);margin:0 auto;padding:24px 0 56px}
+
+header{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding-bottom:18px;margin-bottom:24px;border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:22px;height:22px;flex:none}
+.brand strong{font-family:var(--display);font-size:19px;font-weight:700;letter-spacing:-.03em;color:var(--ink)}
+.tag{
+  font-size:12px;font-weight:500;color:var(--ember2);
+  background:rgba(255,77,0,.1);border:1px solid rgba(255,77,0,.24);
+  padding:2px 9px;border-radius:999px;
+}
+.head-right{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px}
+.head-right a{color:var(--mute);text-decoration:none;border:1px solid var(--line2);padding:4px 10px;border-radius:6px;background:var(--panel)}
+.head-right a:hover{color:var(--ink);border-color:var(--ember)}
+
+.line{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-family:var(--display);font-size:22px;font-weight:650;letter-spacing:-.025em;margin:0}
+h2{font-family:var(--display);font-size:15.5px;font-weight:600;letter-spacing:-.015em;margin:0;color:var(--ink)}
+small,p,figcaption,footer{font-size:13px;color:var(--mute)}
+p{margin:6px 0 0}
+a{color:var(--ember2);text-decoration:none}
+a:hover{text-decoration:underline}
+
+#status,.mint{color:var(--ember2);font-weight:500}
+#status.warn,.warn{color:var(--warn);font-weight:500}
+
+.panel{
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:18px 20px;
+}
+.section-gap{margin-top:28px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.split{display:grid;grid-template-columns:1.55fr 1fr;gap:14px;margin-top:14px}
+section{min-width:0}
+
+/* Ember 4-column KPI strip */
+article{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;
+  margin-top:14px;
+}
+article div{
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  padding:15px 18px;display:flex;flex-direction:column-reverse;gap:3px;
+}
+article small{font-size:12px;color:var(--mute)}
+article b{
+  font-family:var(--display);font-size:28px;font-weight:700;
+  letter-spacing:-.035em;line-height:1.1;color:var(--ember2);
+}
+
+/* Ember comparison bars */
+.bars{display:grid;gap:13px;margin-top:16px}
+.brow{display:grid;grid-template-columns:minmax(155px,1.25fr) minmax(90px,1.45fr) 108px;align-items:center;gap:14px}
+.brow .blab{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow.hi .blab{color:var(--ink);font-weight:600}
+.brow .btrack{height:14px;background:#1a1a1e;border-radius:3px;overflow:hidden}
+.brow .bfill{height:100%;border-radius:3px}
+.brow .bfill.ember{background:var(--ember)}
+.brow .bfill.blue{background:var(--blue)}
+.brow .bfill.muted{background:var(--slate)}
+.brow .bval{font-size:13px;font-weight:600;color:var(--ink);text-align:right;white-space:nowrap}
+.brow .bval span{color:var(--mute);font-weight:400;font-size:12px}
+.legend-row{display:flex;gap:16px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.legend-row span{display:inline-flex;align-items:center;gap:6px}
+.legend-row i{width:8px;height:8px;border-radius:2px;display:inline-block}
+
+/* Clean key-value rows */
+dl{margin:12px 0 0}
+dl div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1px solid var(--line);padding:8px 0}
+dl div:last-child{border-bottom:0}
+dt{color:var(--mute);font-size:13px}
+dd{margin:0;text-align:right;font-size:13px;font-weight:550;color:var(--ink)}
+
+/* Depth probe chart */
+#ground{padding-bottom:26px;border-bottom:1px solid var(--line)}
+#ground .depth{display:grid;gap:8px;grid-template-columns:repeat(8,1fr);align-items:end;height:132px;padding-top:12px}
+#ground .depth span{font-size:11.5px;display:grid;gap:5px;text-align:center;color:var(--mute)}
+#ground .depth i{display:block;background:#2a2a30;border-radius:2px 2px 0 0;min-height:2px}
+#ground .depth span.peak{color:var(--ink);font-weight:600}
+#ground .depth span.peak i{background:var(--ember)}
+
+.submeta{display:grid;gap:4px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.submeta p{margin:0;font-size:12.5px}
+
+/* Phase 3 & Phase 4 live training */
+#p4,#p3{padding-bottom:26px;margin-bottom:24px;border-bottom:1px solid var(--line)}
+.p3-bar{margin-top:10px}
+.p3-bar .copy{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--mute);margin-bottom:6px}
+.p3-bar .track{height:5px;border-radius:3px;background:#1a1a1e;overflow:hidden}
+.p3-bar .fill{height:100%;width:0%;background:var(--ember);transition:width .25s ease}
+.p3-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}
+.p3-kpis div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column-reverse;gap:3px}
+.p3-kpis small{font-size:12px;color:var(--mute)}
+.p3-kpis b{font-family:var(--display);font-size:24px;font-weight:700;letter-spacing:-.03em;line-height:1.15;color:var(--ember2)}
+.p3-delta{font-size:12px;font-weight:600;margin-left:6px}
+.p3-delta.pos{color:#22c55e}
+.p3-delta.neg{color:#ef4444}
+@media(max-width:860px){.p3-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Motor nav & controls */
+nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:26px 0 6px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden;background:var(--panel)}
+button{
+  border:0;background:transparent;color:var(--mute);
+  font:12.5px/1 var(--sans);font-weight:500;cursor:pointer;padding:7px 12px;
+}
+button+button{border-left:1px solid var(--line2)}
+button[aria-pressed=true]{background:var(--ember);color:#fff;font-weight:600}
+button:hover:not([aria-pressed=true]){color:var(--ink)}
+
+figure{margin:12px 0 0}
+canvas{width:100%;height:220px;display:block;touch-action:pan-y}
+figcaption{margin-top:6px;font-size:12px;color:var(--mute)}
+
+#summary{margin-top:14px;border-left:2px solid var(--ember)}
+#runs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+#runs div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+#runs .current{border-color:rgba(255,77,0,.45)}
+#runs strong{font-family:var(--display);font-size:14px;font-weight:600}
+#runs small{display:block;margin-top:3px;font-size:12px}
+
+footer{
+  margin-top:28px;padding-top:14px;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
+  font-size:12.5px;color:var(--dim);
+}
+
+@media(max-width:860px){
+  .grid2,.split{grid-template-columns:1fr}
+  article{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .brow{grid-template-columns:1fr auto;gap:5px 10px}
+  .brow .btrack{grid-column:1/-1;order:3}
+}
+@media(max-width:600px){
+  #runs{grid-template-columns:1fr}
+  #ground .depth{grid-template-columns:repeat(4,1fr);height:auto}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M33.5 3.5C35.6 13.4 48.5 19.6 48.5 36.4C48.5 48.6 41.1 58.5 32 58.5C22.9 58.5 15.5 48.6 15.5 37.2C15.5 28.6 19.6 22.4 24.6 17.6C24.3 23.3 26.2 27.4 29.4 29.6C28.4 20.6 29.9 11 33.5 3.5Z" fill="#FF4500"/><path d="M33.2 27.2C35.2 33.4 41.4 36.9 41.4 44.6C41.4 50.6 37.2 54.6 32 54.6C26.8 54.6 22.6 50.7 22.6 45.2C22.6 40.6 25 37.6 27.6 35C27.9 38.4 29.3 40.4 31.2 41.4C30.7 36.5 31.4 31.4 33.2 27.2Z" fill="#FF7A1A"/></svg>
+    <strong>nyx forge</strong>
+    <span class="tag">RTX 5070 Ti · 16 GB</span>
+  </div>
+  <div class="head-right">
+    <span id="status" role="status">Connecting to the local monitor</span>
+  </div>
+</header>
+
+<section id="p4" hidden>
+  <div class="line">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h1>Phase 4 · A100 LoRA pilot</h1>
+      <span class="tag" id="p4state">idle</span>
+      <span class="tag" id="p4spec" style="color:#d4d4d8;background:var(--panel2);border-color:var(--line2)">LoRA r32 · L1–24</span>
+    </div>
+    <small id="p4phase"></small>
+  </div>
+  <div class="p3-bar">
+    <div class="copy"><span id="p4prog">0 / 0 labels</span><span id="p4eta">ETA n/a</span></div>
+    <div class="track"><div class="fill" id="p4fill"></div></div>
+  </div>
+  <div class="p3-kpis">
+    <div><small>Labels / second</small><b id="p4sps">-</b></div>
+    <div><small>Training loss</small><b id="p4loss">-</b></div>
+    <div><small>Teacher corrections</small><b id="p4corr">-</b></div>
+    <div><small id="p4gpulab">A100 80 GB</small><b id="p4gpu" style="font-size:18px;color:var(--ink)">-</b></div>
+  </div>
+  <div class="split">
+    <section class="panel">
+      <div class="line"><h2>Phase 4 loss</h2><small id="p4pts">Waiting for batches</small></div>
+      <figure><canvas id="p4chart" role="img" aria-label="Phase 4 training loss"></canvas><figcaption id="p4cap">Sampled batch loss (orange) with moving average (white).</figcaption></figure>
+    </section>
+    <section class="panel">
+      <div class="line"><h2>vs Phase 3 pointer</h2><small id="p4ck">No checkpoint yet</small></div>
+      <div class="bars" id="p4res"></div>
+      <dl id="p4meta" style="margin-top:12px"></dl>
+    </section>
+  </div>
+</section>
+
+<section id="p3" hidden>
+  <div class="line">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h1>Phase 3 · Local 1344×768 region training</h1>
+      <span class="tag" id="p3state">idle</span>
+      <span class="tag" id="p3verify" hidden style="color:#d4d4d8;background:var(--panel2);border-color:var(--line2)">Shared vision verified</span>
+    </div>
+    <small id="p3phase"></small>
+  </div>
+  <div class="p3-bar">
+    <div class="copy"><span id="p3prog">0 / 0 labels</span><span id="p3eta">ETA n/a</span></div>
+    <div class="track"><div class="fill" id="p3fill"></div></div>
+  </div>
+  <div class="p3-kpis">
+    <div><small>Labels / second</small><b id="p3sps">-</b></div>
+    <div><small>Training loss</small><b id="p3loss">-</b></div>
+    <div><small>Optimizer step</small><b id="p3step">-</b></div>
+    <div><small id="p3gpulab">RTX 5070 Ti</small><b id="p3gpu" style="font-size:18px;color:var(--ink)">-</b></div>
+  </div>
+  <div class="split">
+    <section class="panel">
+      <div class="line"><h2>Phase 3 loss</h2><small id="p3pts">Waiting for batches</small></div>
+      <figure><canvas id="p3chart" role="img" aria-label="Phase 3 training loss"></canvas><figcaption id="p3cap">Sampled batch loss (orange) with moving average (white).</figcaption></figure>
+    </section>
+    <section class="panel">
+      <div class="line"><h2>vs previous 1344×768 pointer</h2><small id="p3ck">No checkpoint yet</small></div>
+      <div class="bars" id="p3res"></div>
+      <dl id="p3meta" style="margin-top:12px"></dl>
+    </section>
+  </div>
+</section>
+
+<section id="ground" hidden>
+  <section id="comparison" hidden>
+    <div class="line" style="margin-bottom:12px">
+      <h1>Local grounding benchmarks</h1>
+      <small>Click inside ground-truth box · RTX 5070 Ti</small>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>OS-Atlas Windows</h2>
+        <div class="bars" id="atlas"></div>
+        <div class="legend-row"><span><i style="background:var(--ember)"></i>Nyx fused pointer</span><span><i style="background:var(--blue)"></i>Holo full gen</span></div>
+      </div>
+      <div class="panel">
+        <h2>ScreenSpot v2 Windows</h2>
+        <div class="bars" id="spot"></div>
+        <div class="legend-row"><span><i style="background:var(--ember)"></i>Nyx fused pointer</span><span><i style="background:var(--blue)"></i>Holo full gen</span></div>
+      </div>
+    </div>
+    <p id="choice" style="margin-top:10px;font-size:12.5px"></p>
+  </section>
+
+  <div class="panel" style="margin-top:14px">
+    <div class="line">
+      <h2>Windows grounding · Holo3.1-4B probes</h2>
+      <small id="gstate"></small>
+    </div>
+    <p id="gphase" role="status"></p>
+    <div class="grid2" style="margin-top:12px">
+      <div><dl id="gstats"></dl></div>
+      <div>
+        <div class="line"><span style="font-size:13px;font-weight:550;color:var(--ink)">Accuracy by exit layer</span><small id="gcaption"></small></div>
+        <div class="depth" id="depth"></div>
+      </div>
+    </div>
+    <div class="submeta">
+      <p id="glatency"></p>
+      <p id="gapps"></p>
+      <small id="grelease"></small>
+    </div>
+  </div>
+</section>
+
+<nav>
+  <h1 id="name">Motor A</h1>
+  <div class="seg"><button id="auto" aria-pressed="true">Latest</button><button id="robust" hidden aria-pressed="false">Robustness</button><button id="pilot" aria-pressed="false">Pilot</button></div>
+</nav>
+<div class="line"><small id="phase">Waiting for Colab</small><small id="age"></small></div>
+
+<article>
+  <div><small>Optimizer step</small><b id="step">-</b></div>
+  <div><small>Clips seen</small><b id="clips">-</b></div>
+  <div><small>Clips / second</small><b id="rate">-</b></div>
+  <div><small>Training loss</small><b id="loss">-</b></div>
+</article>
+
+<div class="split">
+  <section class="panel"><div class="line"><h2>Training loss</h2><small>Log scale</small></div><figure><canvas id="chart" role="img" aria-label="Loss by training step"></canvas><figcaption id="point">Hover to inspect a step.</figcaption></figure></section>
+  <section class="panel"><h2>A100 run state</h2><dl id="train"></dl><p id="notes" style="margin-top:10px;font-size:12.5px"></p></section>
+</div>
+
+<section class="panel" id="summary">
+  <div class="line"><h2>RTX 5070 Ti local challenge</h2><small id="stamp"></small></div>
+  <p style="font-size:12.5px"><span id="task"></span>Future contact within 5 px two ticks ahead; false action means clicking when missing or blocked.</p>
+  <div class="grid2" style="margin-top:8px"><dl id="test"></dl><dl id="baseline"></dl></div>
+  <p id="stream" style="margin-top:10px;font-size:12.5px"></p>
+</section>
+
+<div class="section-gap">
+  <h2>Training queue</h2>
+  <div id="runs"></div>
+</div>
+
+<div class="grid2" style="margin-top:14px">
+  <section class="panel"><h2>Browser fixtures</h2><p id="sandbox">Waiting for a verified checkpoint.</p><p id="motion"></p></section>
+  <section class="panel"><h2>Run budget</h2><p id="budget"></p><small>Training cutoff does not release the VM automatically.</small></section>
+</div>
+
+<footer>
+  <span>Nyx Forge · Local read-only monitor (5s poll)</span>
+  <a id="detail" href="/detail" hidden>Detailed telemetry →</a>
+</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id),set=(id,value)=>$(id).textContent=value;
+const num=x=>x==null?'–':Math.round(x).toLocaleString('en-US'),pct=x=>x==null?'–':(x*100).toFixed(1)+'%',fixed=x=>x==null?'–':x.toFixed(2),clock=x=>new Date(x*1000).toLocaleTimeString(),min=x=>Math.max(0,x/60).toFixed(1)+' min';
+let selected=0,historyRows=[],cursor=null,seq=0;
+
+function table(id,items){
+  let el=$(id);el.replaceChildren();
+  for(let [label,value,color] of items){
+    let div=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=label;dd.textContent=value;dd.className=color||'';
+    div.append(dt,dd);el.append(div);
+  }
+}
+
+function bars(id,items){
+  let el=$(id);el.replaceChildren();
+  for(let item of items){
+    let row=document.createElement('div');
+    row.className='brow'+(item.hi?' hi':'');
+    let lab=document.createElement('div');lab.className='blab';lab.textContent=item.label;
+    let track=document.createElement('div');track.className='btrack';
+    let fill=document.createElement('div');fill.className='bfill '+item.tone;
+    fill.style.width=(item.frac==null?0:Math.max(0,Math.min(100,item.frac*100))).toFixed(1)+'%';
+    track.append(fill);
+    let val=document.createElement('div');val.className='bval';
+    val.innerHTML=item.val;
+    row.append(lab,track,val);
+    el.append(row);
+  }
+}
+
+function plot(){
+  let a=historyRows.filter(r=>r.loss>0);if(!a.length)return;
+  const canvas=$('chart'),w=canvas.clientWidth,h=canvas.clientHeight,scale=devicePixelRatio||1;
+  canvas.width=w*scale;canvas.height=h*scale;let ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+  ctx.font='12px Inter,system-ui,sans-serif';ctx.lineWidth=1;
+  const end=Math.max(1,a.at(-1).step),vals=a.map(r=>Math.log(r.loss)),lo=Math.min(...vals)-.04,hi=Math.max(...vals)+.04;
+  const X=s=>44+(w-64)*s/end,Y=v=>12+(hi-Math.log(v))/(hi-lo)*(h-40);
+  ctx.fillStyle='#8e8e96';ctx.strokeStyle='#1f1f23';
+  for(let i=0;i<=4;i++){let v=Math.exp(hi-(hi-lo)*i/4),y=Y(v);ctx.fillText(fixed(v),0,y+4);ctx.beginPath();ctx.moveTo(44,y);ctx.lineTo(w-20,y);ctx.stroke()}
+  ctx.textAlign='center';for(let i=0;i<5;i++)ctx.fillText(num(end*i/4),X(end*i/4),h-6);
+  let grad=ctx.createLinearGradient(0,0,0,h);grad.addColorStop(0,'rgba(255,77,0,.18)');grad.addColorStop(1,'rgba(255,77,0,0)');
+  ctx.strokeStyle='#ff4d00';ctx.lineWidth=2;ctx.beginPath();for(let r of a)ctx.lineTo(X(r.step),Y(r.loss));ctx.stroke();
+  ctx.lineTo(X(end),h-28);ctx.lineTo(44,h-28);ctx.closePath();ctx.fillStyle=grad;ctx.fill();
+  let p=cursor===null?a.at(-1):a.reduce((p,r)=>Math.abs(X(p.step)-cursor)<Math.abs(X(r.step)-cursor)?p:r);
+  ctx.beginPath();ctx.arc(X(p.step),Y(p.loss),3.5,0,Math.PI*2);ctx.fillStyle='#ff7326';ctx.fill();
+  set('point',`Step ${num(p.step)} · Loss ${p.loss.toFixed(4)} · ${clock(p.ts)}`);
+}
+$('chart').onpointermove=e=>{cursor=e.offsetX;plot()};$('chart').onpointerleave=()=>{cursor=null;plot()};onresize=()=>{plot();plotP3();plotP4()};
+
+let p3Hist=[],p4Hist=[];
+function fmtEta(s){
+  if(s==null||!Number.isFinite(s)||s<0)return'n/a';
+  let t=Math.round(s),m=Math.floor(t/60),ss=t%60;
+  if(m<60)return`${m}m ${ss}s`;
+  return`${Math.floor(m/60)}h ${m%60}m`;
+}
+function plotSeries(canvasId,hist){
+  const a=hist.filter(r=>r.loss!=null&&Number.isFinite(r.loss));
+  if(!a.length)return;
+  const canvas=$(canvasId),w=canvas.clientWidth,h=canvas.clientHeight,scale=devicePixelRatio||1;
+  if(!w||!h)return;
+  canvas.width=w*scale;canvas.height=h*scale;
+  const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+  ctx.font='12px Inter,system-ui,sans-serif';ctx.lineWidth=1;
+  const xs=a.map(r=>r.samples),ys=a.map(r=>r.loss);
+  const x0=Math.min(...xs),x1=Math.max(x0+1,Math.max(...xs));
+  const y0=Math.max(0,Math.min(...ys)*0.85),y1=Math.max(y0+0.1,Math.max(...ys)*1.08);
+  const X=v=>42+(w-60)*(v-x0)/(x1-x0),Y=v=>12+(y1-v)/(y1-y0)*(h-38);
+  ctx.fillStyle='#8e8e96';ctx.strokeStyle='#1f1f23';
+  for(let i=0;i<=4;i++){let v=y1-(y1-y0)*i/4,y=Y(v);ctx.fillText(fixed(v),0,y+4);ctx.beginPath();ctx.moveTo(42,y);ctx.lineTo(w-18,y);ctx.stroke()}
+  ctx.textAlign='center';for(let i=0;i<5;i++){let v=x0+(x1-x0)*i/4;ctx.fillText(num(v),X(v),h-6)}
+  ctx.strokeStyle='rgba(255,77,0,.45)';ctx.lineWidth=1.5;ctx.beginPath();
+  a.forEach((r,i)=>i?ctx.lineTo(X(r.samples),Y(r.loss)):ctx.moveTo(X(r.samples),Y(r.loss)));
+  ctx.stroke();
+  let ema=a[0].loss;
+  ctx.strokeStyle='#f4f4f5';ctx.lineWidth=2;ctx.beginPath();
+  a.forEach((r,i)=>{ema=i?ema*0.82+r.loss*0.18:r.loss;i?ctx.lineTo(X(r.samples),Y(ema)):ctx.moveTo(X(r.samples),Y(ema))});
+  ctx.stroke();
+  const last=a.at(-1);
+  ctx.beginPath();ctx.arc(X(last.samples),Y(last.loss),3.5,0,Math.PI*2);ctx.fillStyle='#ff7326';ctx.fill();
+}
+function plotP3(){plotSeries('p3chart',p3Hist)}
+function plotP4(){plotSeries('p4chart',p4Hist)}
+
+async function phase4(){
+  try{
+    const d=await(await fetch('/api/phase4',{signal:AbortSignal.timeout(4000)})).json();
+    if(!d||(d.status==='idle'&&!(d.history&&d.history.length)&&!(d.results&&Object.keys(d.results).length))){
+      $('p4').hidden=true;return;
+    }
+    $('p4').hidden=false;
+    const st=d.stale?'stale':d.status;
+    set('p4state',st);
+    $('p4state').style.color=d.status==='failed'||d.stale?'var(--warn)':'var(--ember2)';
+    const adapters=d.preflight?.adapters;
+    set('p4spec',`${adapters?adapters+' adapters · ':''}rank ${d.rank??32} · L1–${d.depth??24}`);
+    let ph=d.phase||d.status;
+    if(d.evaluated!=null&&d.eval_total)ph+=` · ${num(d.evaluated)} / ${num(d.eval_total)} evaluated`;
+    if(d.error)ph+=` · ${d.error}`;
+    set('p4phase',ph);
+    const frac=d.samples!=null&&d.total?Math.max(0,Math.min(1,d.samples/d.total)):0;
+    $('p4fill').style.width=(frac*100).toFixed(1)+'%';
+    set('p4prog',d.total?`${num(d.samples)} / ${num(d.total)} labels (${(frac*100).toFixed(1)}%) · step ${num(d.step)}`:'Preparing');
+    set('p4eta',d.train_eta_s!=null?`ETA ${fmtEta(d.train_eta_s)}`:d.status==='complete'?'Complete':d.deadline?`Cutoff ${clock(d.deadline)}`:'ETA n/a');
+    set('p4sps',d.samples_per_s!=null?fixed(d.samples_per_s)+' /s':'–');
+    set('p4loss',d.loss!=null?d.loss.toFixed(3):'–');
+    set('p4corr',d.corrections!=null&&d.teacher_labels!=null?`${num(d.corrections)} / ${num(d.teacher_labels)}`:'–');
+    if(d.gpu&&!d.stale){
+      const g=d.gpu;
+      set('p4gpulab',(d.device||'A100 80 GB').replace('NVIDIA ','').replace('-SXM4-',' ')+(d.status==='complete'?' (final)':''));
+      set('p4gpu',`${Math.round(g.util_pct)}% · ${(g.used_mib/1024).toFixed(1)}/${Math.round(g.total_mib/1024)} GB · ${Math.round(g.temperature_c)}°C`);
+    }else{
+      set('p4gpu',d.stale?'Stale':'–');
+    }
+    p4Hist=Array.isArray(d.history)?d.history:[];
+    set('p4pts',p4Hist.length?`${p4Hist.length} sampled batches · peak ${fixed(d.peak_gib)} GiB`:'Waiting for batches');
+    plotP4();
+    const vck=d.verified?.checkpoints||{},rck=d.checkpoints||{};
+    set('p4ck',vck.best?`Verified best · step ${num(vck.best.step)}`:rck.best?`Remote best · step ${num(rck.best.step)}`:rck.latest?`Saved step ${num(rck.latest.step)}`:'No checkpoint yet');
+    const res={...(d.results||{}),...(d.local?.results||{})},rows=[];
+    for(const [key,label] of [['dev','OS-Atlas dev'],['test','OS-Atlas test'],['screenspot','ScreenSpot v2']]){
+      const r=res[key];if(!r||!r.n)continue;
+      const diff=r.hits-r.baseline,sign=diff>0?'+':'',cls=diff>0?'pos':diff<0?'neg':'';
+      const wl=(r.wins!=null&&r.losses!=null)?` <span>(${r.wins}W/${r.losses}L)</span>`:'';
+      rows.push({label:`${label} (step ${num(r.step)})`,frac:r.hits/r.n,val:`${pct(r.hits/r.n)} <span>${r.hits}/${r.n}</span><span class="p3-delta ${cls}">${sign}${diff}</span>${wl}`,tone:'ember',hi:true});
+      rows.push({label:`${label} Phase 3`,frac:r.baseline/r.n,val:`${pct(r.baseline/r.n)} <span>${r.baseline}/${r.n}</span>`,tone:'blue'});
+    }
+    if(rows.length){
+      bars('p4res',rows);
+    }else{
+      $('p4res').innerHTML='<small>Waiting for first dev evaluation check…</small>';
+    }
+    const meta=[
+      ['Resolution',d.size?`${d.size[0]}×${d.size[1]}`:'–'],
+      ['Train time',d.train_seconds!=null?fmtEta(d.train_seconds):'–'],
+      ['Grad norm',d.grad_norm!=null?fixed(d.grad_norm):'–']
+    ];
+    if(d.preflight?.trainable)meta.push(['Trainable params',(d.preflight.trainable/1e6).toFixed(2)+'M']);
+    if(vck.latest)meta.push(['Local verified',`step ${num(vck.latest.step)} (${num(vck.latest.samples)} labels)`,'mint']);
+    if(d.gpu&&!d.stale&&d.gpu.power_w!=null)meta.push(['A100 power',`${Math.round(d.gpu.power_w)} W`]);
+    table('p4meta',meta);
+  }catch{}
+}
+phase4();setInterval(phase4,5000);
+
+async function phase3(){
+  try{
+    const d=await(await fetch('/api/phase3',{signal:AbortSignal.timeout(4000)})).json();
+    if(!d||d.status==='idle'){ $('p3').hidden=true; return; }
+    $('p3').hidden=false;
+    const st=d.stale?'stale':d.status;
+    set('p3state',st);
+    $('p3state').style.color=d.status==='failed'||d.stale?'var(--warn)':'var(--ember2)';
+    $('p3verify').hidden=!d.shared_vision_verified;
+    let ph=d.phase||d.status;
+    if(d.evaluated!=null&&d.eval_total)ph+=` · ${num(d.evaluated)} / ${num(d.eval_total)} evaluated`;
+    if(d.error)ph+=` · ${d.error}`;
+    set('p3phase',ph);
+    let cur=d.samples,tot=d.total,unit='labels';
+    if(d.status==='staging'&&d.stage){cur=d.stage.screens;tot=d.stage.total;unit='screens'}
+    const frac=cur!=null&&tot?Math.max(0,Math.min(1,cur/tot)):0;
+    $('p3fill').style.width=(frac*100).toFixed(1)+'%';
+    set('p3prog',tot?`${num(cur)} / ${num(tot)} ${unit} (${(frac*100).toFixed(1)}%)`:'Preparing');
+    set('p3eta',d.train_eta_s!=null?`ETA ${fmtEta(d.train_eta_s)}`:d.status==='complete'?'Complete':'ETA n/a');
+    set('p3sps',d.samples_per_s!=null?fixed(d.samples_per_s)+' /s':'–');
+    set('p3loss',d.loss!=null?d.loss.toFixed(3):'–');
+    set('p3step',d.step!=null?num(d.step):'–');
+    if(d.gpu&&!d.stale){
+      const g=d.gpu;
+      set('p3gpulab',(d.device||'RTX 5070 Ti').replace('NVIDIA GeForce ','')+(d.status==='complete'?' (final)':''));
+      set('p3gpu',`${Math.round(g.util_pct)}% · ${(g.used_mib/1024).toFixed(1)} GB · ${Math.round(g.temperature_c)}°C`);
+    }else{
+      set('p3gpu',d.stale?'Stale':'–');
+    }
+    p3Hist=Array.isArray(d.history)?d.history:[];
+    set('p3pts',p3Hist.length?`${p3Hist.length} sampled batches · peak ${fixed(d.peak_gib)} GiB`:'Waiting for batches');
+    plotP3();
+    const ck=d.checkpoints||{};
+    set('p3ck',ck.best?`Best step ${num(ck.best.step)}`:ck.latest?`Saved step ${num(ck.latest.step)}`:'No checkpoint yet');
+    const res=d.results||{},rows=[];
+    for(const [key,label] of [['dev','OS-Atlas dev'],['test','OS-Atlas test'],['screenspot','ScreenSpot v2']]){
+      const r=res[key];if(!r||!r.n)continue;
+      const diff=r.hits-r.baseline,sign=diff>0?'+':'',cls=diff>0?'pos':diff<0?'neg':'';
+      rows.push({label:`${label} (step ${num(r.step)})`,frac:r.hits/r.n,val:`${pct(r.hits/r.n)} <span>${r.hits}/${r.n}</span><span class="p3-delta ${cls}">${sign}${diff}</span>`,tone:'ember',hi:true});
+      rows.push({label:`${label} baseline`,frac:r.baseline/r.n,val:`${pct(r.baseline/r.n)} <span>${r.baseline}/${r.n}</span>`,tone:'blue'});
+    }
+    if(rows.length){
+      bars('p3res',rows);
+    }else{
+      $('p3res').innerHTML='<small>Waiting for first dev evaluation check…</small>';
+    }
+    const meta=[['Resolution',d.size?`${d.size[0]}×${d.size[1]}`:'–'],['Train time',d.train_seconds!=null?fmtEta(d.train_seconds):'–']];
+    if(d.gpu&&!d.stale&&d.gpu.power_w!=null)meta.push(['GPU power',`${Math.round(d.gpu.power_w)} W`]);
+    if(d.checks&&d.checks.length)meta.push(['Dev checks',num(d.checks.length)]);
+    table('p3meta',meta);
+  }catch{}
+}
+phase3();setInterval(phase3,5000);
+
+async function grounding(){
+  try{
+    const data=await(await fetch('/api/ground',{signal:AbortSignal.timeout(4000)})).json(),g=data.ground;
+    if(!g)return;
+    $('ground').hidden=false;
+    const age=data.now-g.ts,delayed=g.status==='running'&&age>150;
+    set('gstate',delayed?'Updates delayed':g.status+' · '+clock(g.ts));
+    $('gstate').className=delayed||g.status==='failed'?'warn':'mint';
+    set('gphase',g.phase+(g.phase.startsWith('Holo generation')?' / '+num(g.evaluated)+' evaluated':'')+(g.error?' / '+g.error:''));
+    table('gstats',[['Eligible training labels',num(g.counts?.train)],['Samples seen',num(g.samples)],[g.test_scores?'Holo test (768×448)':'Holo dev',pct(g.test_scores?g.test_base:g.dev_base)],['Best saved step',num(data.verified?.best_step)]]);
+    const c=data.comparison;
+    if(c){
+      $('comparison').hidden=false;
+      for(const [id,row] of [['atlas',c.results.test],['spot',c.results.screenspot]]){
+        const fmt=n=>`${pct(n/row.total)} <span>${num(n)}/${num(row.total)}</span>`;
+        bars(id,[
+          {label:'Nyx fused pointer · 1344×768',frac:row.fusion/row.total,val:fmt(row.fusion),tone:'ember',hi:true},
+          {label:'Holo full gen · 1344×768',frac:row.detail/row.total,val:fmt(row.detail),tone:'blue'},
+          {label:'Nyx L20 pointer · 1344×768',frac:row.original/row.total,val:fmt(row.original),tone:'muted'},
+          {label:'Holo base · 768×448',frac:row.local_base/row.total,val:fmt(row.local_base),tone:'muted'}
+        ]);
+      }
+      set('choice',`Batch 1 (32 timed examples): fused pointer ${num(c.timings.direct.median_ms)} ms median vs full generation ${num(c.timings.generation.median_ms)} ms (${(c.timings.generation.median_ms/c.timings.direct.median_ms).toFixed(1)}× faster). `+(c.policy.head==='generation'?'Early exit opt-in until gap closes.':'Early exit enabled.'));
+    }
+    const scores=g.test_scores||g.scores;
+    set('gcaption',scores?(g.test_scores?'Held-out test':'Dev'):'Pending');
+    $('depth').replaceChildren();
+    if(scores){
+      const best=Math.max(...scores);
+      scores.forEach((s,i)=>{
+        const el=document.createElement('span'),bar=document.createElement('i');
+        if(s===best)el.className='peak';
+        bar.style.height=Math.max(4,s*240)+'px';
+        el.append(pct(s),bar,'L'+g.depth[i]);
+        $('depth').append(el);
+      });
+    }
+    set('grelease',data.release?'VM release: '+data.release.status:data.pending?'Release blocked: '+data.pending.reason:'Cutoff '+clock(g.deadline)+' local time.');
+    if(data.apps)set('gapps','App checks (base Holo): '+Object.entries(data.apps).map(([key,row])=>key+' '+row.status+(row.score!=null?' ('+num(row.score)+'/300)':'')).join(' · ')+(data.planner?` · 2048 planner: ${num(data.planner.score)} pts (${num(data.planner.moves)} moves)`:''));
+    if(data.replay)set('glatency','5070 Ti forward latency (step '+num(data.replay.step)+'): '+Object.entries(data.replay.timings).map(([level,t])=>'L'+level+' '+fixed(t.p50_ms)+' ms').join(' · '));
+  }catch{set('gstate','Grounding monitor unavailable')}
+}
+grounding();setInterval(grounding,5000);
+
+async function update(){
+  const request=++seq;
+  try{
+    let d=await(await fetch('/api/status'+(selected?'?run='+selected:''),{signal:AbortSignal.timeout(4000)})).json();
+    if(request!==seq)return;
+    historyRows=d.history;
+    let r=d.history.at(-1);if(!r){set('status','Waiting for first telemetry');return}
+    let age=Math.max(0,d.now-r.ts),active=r.status==='training',stale=age>90&&active;
+    set('status','Motor A · '+(stale?'Telemetry delayed':({training:'Training on A100',plateau:'Stopped on plateau',failed:'Training failed',finished:'Run complete',stopped:'Training stopped'})[r.status]));
+    $('status').className=stale||r.status==='failed'?'warn':'';
+    $('robust').hidden=!d.available?.includes(3);
+    set('task',r.identity?'A second identical target enters after two frames. ':'');
+    set('name','Motor A · '+['','Pilot','Robustness','Identity'][d.run]);
+    set('phase',`${r.phase} · ${r.frames} frames · Batch ${r.batch} · ${num(r.params)} params`);
+    set('age',active?`Sample ${num(age)}s ago`:`Last sample ${clock(r.ts)}`);
+    set('step',num(r.step));set('clips',num(r.clips));set('rate',num(r.clips_s));set('loss',r.loss?.toFixed(4)??'–');
+    table('train',[['GPU utilization',r.gpu_util==null?'–':r.gpu_util+'%'],['Peak allocated',fixed(r.vram_gb)+' GiB'],['Validation hit rate',pct(r.hit)],['Validation false actions',pct(r.false_action)],['Saved on A100',num(r.checkpoint)],['Verified on disk',num(d.checkpoint_step),'mint']]);
+    set('notes',(r.reason||`Validation at step ${num(r.val_step)}. Best: ${num(r.best_step)}.`)+(r.initial?` Before adaptation: ${pct(r.initial.hit)} hits, ${pct(r.initial.false_action)} false actions.`:''));
+    plot();
+    let l=d.local||{};set('stamp',l.step?`Step ${num(l.step)} · ${clock(l.ts)}`:'Awaiting local eval');
+    table('test',[['Future contact',pct(l.hit),'mint'],['False actions',pct(l.false_action),l.false_action>.03?'warn':''],['Mean position error',l.err_px==null?'–':fixed(l.err_px)+' px']]);
+    table('baseline',[['Velocity baseline',pct(l.baseline_hit)],['Last position baseline',pct(l.static_hit)],['8-frame p50 / p95',l.p50_ms==null?'–':fixed(l.p50_ms)+' / '+fixed(l.p95_ms)+' ms']]);
+    let s=d.stream;
+    set('stream',s?`CUDA Graph (1 new frame, step ${num(s.step)}): ${fixed(s.p50_ms)} / ${fixed(s.p95_ms)} ms p50/p95.`:'');
+    if(l.retention)set('stream',`${$('stream').textContent} Original challenge: ${pct(l.retention.hit)} hits, ${pct(l.retention.false_action)} false actions.`);
+    $('runs').replaceChildren();
+    for(let item of d.runs||[]){
+      let div=document.createElement('div'),heading=document.createElement('strong'),sub=document.createElement('small'),v=item.last;
+      heading.textContent=['','Pilot','Robustness','Identity'][item.run];
+      div.className=item.run===d.run?'current':'';
+      let state=v?.status==='training'&&d.now-v.ts>90?'delayed':v?.status;
+      sub.textContent=v?`${state} · ${num(v.clips)} clips · best ${num(item.saved.best)}`:'Pending validation gate';
+      div.append(heading,sub);$('runs').append(div);
+    }
+    let b=d.sandbox||d.pilot_test;set('sandbox',b?`${d.sandbox?'This run':'Pilot'} · Step ${num(b.step)} · `+Object.entries(b.passed).map(([k,v])=>k+' '+v+'/'+b.per_task).join(' · '):'Waiting for browser fixtures.');
+    let m=d.motion;
+    set('motion',m?`Moving targets · Step ${num(m.step)} · `+Object.entries(m.passed).map(([k,v])=>k+' '+v+'/'+m.per_task).join(' · '):'Motion trials run on best checkpoint.');
+    set('budget',`${min(r.ts-r.start)} recorded · ${num(r.steps)} step cap · ${min(r.deadline-r.start)} max · ${d.rate.toFixed(2)} CU/hr`);
+  }catch{set('status','Monitor disconnected · Retrying');$('status').className='warn'}
+}
+function choose(v){selected=v;['auto','pilot','robust'].forEach((id,i)=>$(id).setAttribute('aria-pressed',v===i));update()}
+$('auto').onclick=()=>choose(0);$('pilot').onclick=()=>choose(1);$('robust').onclick=()=>choose(2);update();setInterval(update,5000);
+fetch('/detail').then(r=>{if(r.ok)$('detail').hidden=false}).catch(()=>{});
+</script>
+</body>
+</html>
