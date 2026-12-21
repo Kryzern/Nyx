@@ -193,6 +193,9 @@ struct App {
     caret_x: f32,
     hidden_from_capture: bool,
     click_through: bool,
+    dragging: bool,
+    drag_origin: (i32, i32),
+    drag_window_origin: (i32, i32),
     rgn_key: Vec<i32>,                // last window shape (orb + bar + panel), see shape_window
     duck_until: Option<Instant>,
     // /settings: device lists, current picks, and clickable rows (rect, 0=mic 1=speaker, name).
@@ -1594,10 +1597,24 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
+            let mut screen = POINT::default();
+            let _ = GetCursorPos(&mut screen);
             let scale = app.dpi / 96.0;
             let x = ((lparam.0 & 0xFFFF) as i16 as f32) / scale;
             let y = (((lparam.0 >> 16) & 0xFFFF) as i16 as f32) / scale;
-            if let Some((_, kind, dir)) = app.settings_rows.iter().find(|r| r.0.contains(x, y)).cloned() {
+            let in_control = app.settings_rows.iter().any(|r| r.0.contains(x, y))
+                || app.copy_rect.contains(x, y) || app.spk_rect.contains(x, y)
+                || app.mic_rect.contains(x, y) || app.stop_rect.contains(x, y)
+                || app.input_rect.contains(x, y);
+            let drag_orb = app.orb_rect.contains(x, y) && !app.mic_rect.contains(x, y)
+                && !app.stop_rect.contains(x, y) && !app.spk_rect.contains(x, y);
+            let on_surface = drag_orb || app.pill_rect.contains(x, y) || app.cap_rect.contains(x, y);
+            if on_surface && !in_control {
+                app.dragging = true;
+                app.drag_origin = (screen.x, screen.y);
+                app.drag_window_origin = app.pos;
+                let _ = SetCapture(hwnd);
+            } else if let Some((_, kind, dir)) = app.settings_rows.iter().find(|r| r.0.contains(x, y)).cloned() {
                 app.cycle_setting(kind, dir == "<");
             } else if app.copy_rect.contains(x, y) {
                 let text = app.shared.lock().unwrap().caption.clone();
@@ -1628,6 +1645,26 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     let _ = SetFocus(Some(hwnd));
                 }
             }
+            app.render();
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE if app.dragging => {
+            let mut screen = POINT::default();
+            let _ = GetCursorPos(&mut screen);
+            let nx = app.drag_window_origin.0 + screen.x - app.drag_origin.0;
+            let ny = app.drag_window_origin.1 + screen.y - app.drag_origin.1;
+            app.pos = (nx, ny);
+            let scale = app.dpi / 96.0;
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), nx, ny,
+                (WIN_W as f32 * scale).round() as i32, (WIN_H as f32 * scale).round() as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER);
+            app.last_back = Instant::now();
+            app.render();
+            LRESULT(0)
+        }
+        WM_LBUTTONUP if app.dragging => {
+            app.dragging = false;
+            let _ = ReleaseCapture();
             app.render();
             LRESULT(0)
         }
@@ -1837,6 +1874,9 @@ fn main() -> windows::core::Result<()> {
             caret_x: -1.0,
             hidden_from_capture: false,
             click_through: false,
+            dragging: false,
+            drag_origin: (0, 0),
+            drag_window_origin: (pos_x, pos_y),
             rgn_key: Vec::new(),
             duck_until: None,
             settings: None,
