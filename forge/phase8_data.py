@@ -71,9 +71,9 @@ def fetch(stem):
         return None
 
 
-def stage(count):
+def stage(count,name="train"):
     ROOT.mkdir(parents=True,exist_ok=True)
-    index = ROOT/"train.json"
+    index = ROOT/(name+".json")
     groups = json.loads(index.read_bytes())["groups"] if index.exists() else []
     meta = requests.get(f"https://huggingface.co/api/datasets/{SOURCE}/revision/{REV}",timeout=40)
     meta.raise_for_status()
@@ -86,6 +86,12 @@ def stage(count):
     used |= {g["name"][:-4] for g in json.loads((PHASE6/"train.json").read_bytes())["groups"]
              if g["source"]=="groundcua"}
     seen |= {g["image"] for g in groups}
+    # A second index lets a download run while a comparison still trains from the first.
+    for other in ROOT.glob("*.json"):
+        if other!=index:
+            earlier = json.loads(other.read_bytes())["groups"]
+            used |= {g["name"][:-4] for g in earlier}
+            seen |= {g["image"] for g in earlier}
     files = {r["rfilename"] for r in meta["siblings"]}
     rng = random.Random(SEED+8)
     per_app = []
@@ -111,4 +117,4 @@ def stage(count):
 
 
 if __name__=="__main__":
-    stage(int(sys.argv[1]) if len(sys.argv)>1 else 1500)
+    stage(int(sys.argv[1]) if len(sys.argv)>1 else 1500,*sys.argv[2:3])
