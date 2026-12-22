@@ -1,6 +1,6 @@
 """Phase 10 practice mix: labels whose boxes come from the interface itself, drawn from five sources.
 
-molmo   MolmoPoint-GUISyn, rendered desktops (Apache 2.0)     requests, mostly icons
+molmo   MolmoPoint-GUISyn, rendered desktops (Apache 2.0)     requests, mostly icons; pages by Claude Sonnet
 atlas   OS-Atlas Windows, real screens (Apache 2.0)            names, mostly icons
 click   the Click-100k part that worked in phase 9             requests
 desk    DeskForge-1M preview clicks (MIT)                      requests
@@ -12,6 +12,7 @@ never train: they are a second held-out check.
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import io
+import itertools
 import json
 import random
 import re
@@ -36,7 +37,8 @@ from region_data import atomic, digest
 DATA = CUA.parent
 ROOT = DATA/"phase10"
 HUB = "https://huggingface.co/datasets/"
-SHARES = dict(molmo=.35,atlas=.25,click=.20,desk=.15,mac=.05)
+# OS-Atlas is staged but unused: about 6 names in 20 cannot be answered from the screen.
+SHARES = dict(molmo=.50,click=.25,desk=.20,mac=.05)
 NAMES = ("atlas","mac")                        # Interface names, not requests
 JUNK = re.compile(r"^(Class|AutomationID|tab-?\d|#)|https?:|[\ue000-\uf8ff]|^[\d\s.,:%/+-]+$",re.I)
 LOOK = re.compile(r"^(note|see|identify|check (the|that|how|if)|view the|read|observe|notice|look|review|confirm|verify|understand)\b",re.I)
@@ -112,22 +114,24 @@ def molmo(files=3):
     url = HUB+"allenai/MolmoPoint-GUISyn/resolve/main/desktop/train-%05d-of-00018.parquet"
     with ThreadPoolExecutor(3) as pool:
         paths = list(pool.map(lambda i:fetch(url%i,base/f"d{i}.parquet"),range(files)))
-    rng = random.Random(1)
-    def job(raw,notes):
+    # phase10_boxes.mjs: the whole control around each label, or null where its page renders differently here.
+    whole = {r["key"]:r["boxes"] for r in map(json.loads,(base/"boxes.jsonl").read_text().splitlines())}
+    def job(raw,notes,boxes):
         im = Image.open(io.BytesIO(raw))
         w,h = im.size
         out = []
-        for a in notes:
+        for a,box in zip(notes,boxes,strict=True):
             ask = [t for t in a["intent"] or [] if not LOOK.search(t)]
-            if ask:
-                x,y,bw,bh = a["x_center"],a["y_center"],a["width"],a["height"]
-                out.append([ask[len(a["name"])%len(ask)],[(x-bw/2)/w,(y-bh/2)/h,(x+bw/2)/w,(y+bh/2)/h]])
+            if ask and box:
+                l,t,r,b = (min(max(v,0),n) for v,n in zip(box,(w,h,w,h)))
+                out.append([ask[len(a["name"])%len(ask)],[l/w,t/h,r/w,b/h]])
         return im,out
     def jobs():
-        for p in paths:
+        for i,p in enumerate(paths):
+            count = itertools.count()
             for batch in pq.ParquetFile(p).iter_batches(32,columns=["image","annotation"]):
                 for r in batch.to_pylist():
-                    yield lambda r=r:job(r["image"]["bytes"],r["annotation"])
+                    yield lambda r=r,key=f"{i}-{next(count)}":job(r["image"]["bytes"],r["annotation"],whole[key])
     # The pool would queue every image at once, so feed it in blocks.
     everything = list(jobs()) if files<=3 else jobs()
     keep("molmo",everything)
