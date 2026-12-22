@@ -1,6 +1,7 @@
 # Phase 11: practising the second choice (2026-12-22)
 
-Phase 9's `click1` is still the best pointer on ScreenSpot-Pro. Nothing here beats it.
+`own3` is the best pointer so far: 219 of 324 on the Pro slice (67.6%), against 215 for phase 9's `click1`.
+The lead is small: 18 targets gained, 14 lost.
 
 ## Why this phase
 Of 134 icon targets on the Pro slice, `click1` has the right area among its three close-ups 114 times, picks it 85
@@ -23,12 +24,14 @@ Practice is 247 older checks plus the 200 targets on unseen programs. Pro is the
 | `own1`, 750 of 1,500 screens | 145 | 168 | 313 | 213 | 60 | 153 |
 | `own1` and `click1` averaged | 154 | 165 | 319 | 214 | 62 | 152 |
 | `own2`, 800 screens from the average | 156 | 165 | 321 | 214 | 66 | 148 |
+| `own3`, 400 more with 44% icon targets | 158 | 170 | **328** | **219** | 64 | 155 |
 
-- `own2` against `click1` on Pro: 13 gained, 14 lost. The four are tied. The average was the best of three blends, picked
+- `own2` against `click1` on Pro: 13 gained, 14 lost. The first four are tied. The average was the best of three blends, picked
   on practice.
 - The move from text to icons is a pattern across runs, not a proven effect. Most lost text clicks took another close-up.
-- Practice gains have not carried over to Pro.
-- At least one of the four is right on 235 of 324. Trusting the more confident of `click1` and `own1` gives 210.
+- The first three runs drew about 63% icon-shaped targets. `own3` drew 44%, won back 7 text targets and lost 2 icons.
+- Practice gains did not carry over to Pro until `own3`.
+- At least one of the first four is right on 235 of 324. Trusting the more confident of `click1` and `own1` gives 210.
 - A click takes about 0.71 s in every version.
 
 ## Careful mode: rejected

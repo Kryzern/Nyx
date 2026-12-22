@@ -4,6 +4,7 @@ Each request is a control's own accessibility name, so an icon is paired with wh
 No licence is stated. `python phase11_gta.py` reads NYX_DATA/click100k/gta.
 """
 from collections import Counter, defaultdict
+import hashlib
 import io
 import json
 import random
@@ -18,7 +19,7 @@ from phase9_train import small
 from region_data import atomic
 
 
-COUNT = 1500
+COUNT = 20000
 
 
 def stage(count=COUNT,seed=23):
@@ -71,6 +72,16 @@ def tidy(cap=3):
     print("TIDY",len(out),"screens",len(seen),"different names",flush=True)
 
 
+def merged():
+    """The same screenshot appears once per control; put its controls back together."""
+    screens = {}
+    for raw,targets in stage():
+        have = screens.setdefault(hashlib.sha256(raw).digest(),(raw,[]))[1]
+        have += [t for t in targets if t not in have]
+    print("MERGED",len(screens),"screens",sum(len(t) for _,t in screens.values()),"targets",flush=True)
+    return screens.values()
+
+
 if __name__=="__main__":
-    keep("gta",[lambda raw=raw,t=t:(Image.open(io.BytesIO(raw)),t) for raw,t in stage()])
+    keep("gta",[lambda raw=raw,t=t:(Image.open(io.BytesIO(raw)),t) for raw,t in merged()])
     tidy()
