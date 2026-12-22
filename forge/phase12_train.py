@@ -17,7 +17,7 @@ from deep_pointer import DeepPointer
 from fast_attention import quick
 from innerzoom import engine
 from phase10_data import DATA
-from phase10_train import RESULTS, load
+from phase10_train import PEAKS, RESULTS, load, mark
 from phase11_data import checks, mix
 from phase11_train import check, propose
 from phase8_tiles import pro
@@ -32,7 +32,7 @@ OUT,SAVE = RESULTS/"nyx_phase12",DATA/"phase12"
 START = RESULTS/"nyx_phase11"/"own3"/"best.pt"
 
 
-def ready(init,hold=24):
+def ready(init,hold=24,wide=16):
     p = DeepPointer(quick(trim(engine())))
     load(p,init)
     p.hold = hold
@@ -41,7 +41,7 @@ def ready(init,hold=24):
     for k,m in p.late.items():
         if "late" in ck:
             m.load_state_dict(ck["late"][k])
-    p.deepen()
+    p.deepen(first=wide if "wide" not in ck else next(iter(ck["wide"].values())).size(0))
     if "deep" in ck:
         p.deep.load_state_dict(ck["deep"])
         p.wide.load_state_dict(ck["wide"])
@@ -71,6 +71,7 @@ def step(p,g,image,args,rng,share,totals,first=True):
     picks = [(t,tuple(b)) for t,b in g["targets"][:args.labels]]
     p.study(image)
     size,own = p.rects[0][2:],[propose(p,t) for t,_ in picks]
+    mark("look")
     if first:
         p.listen()
         used = set()
@@ -84,7 +85,9 @@ def step(p,g,image,args,rng,share,totals,first=True):
             totals["nf"] += 1
             used.update(views)
             del loss,good,choose
+        mark("first questions")
         p.backward_tiles(used)
+        mark("tiles")
     p.tiles = []
     rects,spots = [],[]
     for (_,box),some in zip(picks,own):
@@ -108,7 +111,9 @@ def step(p,g,image,args,rng,share,totals,first=True):
         totals["reward"] += float((choose*good).sum(-1).mean())
         totals["n"] += 1
         del loss,good,choose
+    mark("questions")
     p.backward_eyes()
+    mark("close-ups")
 
 
 ZERO = dict(loss=0.,reward=0.,first=0.,n=0,nf=0,found=0)
@@ -120,7 +125,7 @@ def train(args):
     folder = SAVE/args.name
     for f in (folder,OUT/args.name):
         f.mkdir(parents=True,exist_ok=True)
-    p = ready(args.init,args.hold)
+    p = ready(args.init,args.hold,args.wide)
     groups = groups_of(p,args)
     params = [q for g in groups for q in g["params"]]
     print("TRAINABLE %.1fM"%(sum(q.numel() for q in params)/1e6),flush=True)
@@ -154,8 +159,13 @@ def train(args):
             n = max(1,totals["n"])
             print(i,"/",len(rows),"loss %.3f reward %.3f first %.3f found %.2f"%(
                 totals["loss"]/n,totals["reward"]/n,totals["first"]/max(1,totals["nf"]),totals["found"]/n),
-                "min %.1f"%((time.time()-start)/60),"peak %.1f"%(torch.cuda.max_memory_allocated()/2**30),flush=True)
+                "min %.1f"%((time.time()-start)/60),"peaks",dict(PEAKS),flush=True)
+            PEAKS.clear()
             totals = dict(ZERO)
+            torch.cuda.empty_cache()            # Blocks of many sizes pile up otherwise
+        if i%100==0:
+            torch.save(state_of(p,screen=i),folder/"last.part")
+            (folder/"last.part").replace(folder/"last.pt")
         if i%args.check==0 or i==len(rows):
             torch.save(state_of(p,screen=i),folder/"last.pt")
             log["checks"].append(dict(screen=i,minutes=round((time.time()-start)/60,1),**check(p,sets)))
@@ -182,8 +192,8 @@ def bench(args):
 
 
 def smoke(args):
-    rows = mix(args.seed+args.fresh,40,args.labels,args.icons)[:4]
-    p = ready(args.init,args.hold)
+    rows = mix(args.seed+args.fresh,args.screens,args.labels,args.icons)[51:66:4]     # Where the first night run ran out
+    p = ready(args.init,args.hold,args.wide)
     groups = groups_of(p,args)
     images = [im for _,im in ahead(rows)]
     label = rows[0]["targets"][0][0]
@@ -207,7 +217,8 @@ def smoke(args):
         size = lambda m:sum(float(q.grad.norm()) for q in m.parameters() if q.grad is not None)
         print("SMOKE turn",turn,"loss %.3f first %.3f"%(totals["loss"]/totals["n"],totals["first"]/totals["nf"]),
               "gradients deep %.3f wide %.3f"%(size(p.deep),size(p.wide)),"sec/screen %.1f"%((time.time()-t)/len(rows)),
-              "tiles",len(p.rects),"peak %.1f"%(torch.cuda.max_memory_allocated()/2**30),flush=True)
+              "tiles",len(p.rects),"peaks",dict(PEAKS),"held %.1f"%(torch.cuda.memory_allocated()/2**30),flush=True)
+        PEAKS.clear()
         torch.nn.utils.clip_grad_norm_([q for g in groups for q in g["params"]],1.,error_if_nonfinite=True)
         opt.step()
         opt.zero_grad(set_to_none=True)
@@ -222,15 +233,16 @@ if __name__=="__main__":
     a.add_argument("--labels",type=int,default=3)
     a.add_argument("--icons",type=float,default=.3)
     a.add_argument("--move",type=float,default=.3)
-    a.add_argument("--tiles",type=int,default=5,help="views per first-look question")
+    a.add_argument("--tiles",type=int,default=4,help="views per first-look question")
     a.add_argument("--first-every",type=int,default=2,help="the first look learns on every n-th screen")
     a.add_argument("--first-share",type=float,default=1.)
     a.add_argument("--accumulate",type=int,default=2)
-    a.add_argument("--hold",type=int,default=24)
+    a.add_argument("--hold",type=int,default=18)
     a.add_argument("--check",type=int,default=600)
     a.add_argument("--every",type=int,default=5)
     a.add_argument("--turns",type=int,default=4)
     a.add_argument("--lr",type=float,default=2e-5)
+    a.add_argument("--wide",type=int,default=16,help="rank of the first look's own branches")
     a.add_argument("--deep-lr",type=float,default=1e-4)
     a.add_argument("--seed",type=int,default=23)
     a.add_argument("--fresh",type=int,default=5)
