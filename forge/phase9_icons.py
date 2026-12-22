@@ -1,6 +1,7 @@
-"""Second practice set: dense requests on tutorial frames of 60+ pro apps, plus hand-labelled icons.
+"""Icon practice: hand-labelled icons plus the icon-shaped targets of phase9_click.
 
-Most practice goes to icon-shaped targets, where ScreenSpot-Pro showed no gain from the first set.
+The dense tutorial frames of 60+ pro apps are staged but unused by default. Many of their boxes are off by a
+button or a line, and a run that leaned on them made held-out accuracy fall.
 """
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -69,11 +70,14 @@ def stage():
     print("DONE",len(rows),"screens",len(t),"targets",sum(t),"iconic; dropped",dropped,Counter(g["source"] for g in rows),flush=True)
 
 
-def visits(seed,count,labels=4,share=.7):
+def visits(seed,count,labels=4,share=.7,video=False):
     """One visit is a screen with a few targets. Targets never repeat across visits; icons come first."""
     rng = random.Random(seed+31)
     out = []
-    for rows,want in ((json.loads((ROOT/"all.json").read_bytes())["groups"],.68),(split(seed)["train"],.32)):
+    extra = json.loads((ROOT/"all.json").read_bytes())["groups"]
+    clean = [g for g in extra if g["source"]=="icons"]+[g for g in split(seed)["train"] if g["source"] in ("element","pro")]
+    parts = ((extra,.68),(split(seed)["train"],.32)) if video else ((clean,1),)
+    for rows,want in parts:
         pool = []
         for g in rows:
             targets = g["targets"][:]

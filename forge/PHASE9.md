@@ -70,7 +70,22 @@ UI-Vision is a benchmark. Having trained on part of it, we cannot report a UI-Vi
 Click-100k and the video-app set state no licence, and some labels were written by Claude. Check both before
 releasing weights trained on them.
 
-`phase9_icons.py` adds 30,672 requests on 937 frames from 60+ apps, and puts most practice on icon-shaped targets.
+## What did not move icons
+
+All from `click1`, on the same 160 held-out requests (108 right, 36 of 73 icon-shaped).
+
+| Attempt | Held-out | Icon-shaped | Pro |
+|---|---:|---:|---:|
+| 30,672 video-app requests, 70% icons per visit (`icon1`, stopped halfway) | 98 | 33 | not scored |
+| Clean icon labels only, 700 screens (`icon2`) | 106 | 37 | not scored |
+| Closer third look, 336x192 window, no training | 115 | 39 | 214 against 215 |
+
+- **The video-app boxes are unreliable.** In a sheet of 20 disagreements most boxes sat on the wrong control.
+  The set is staged by `phase9_icons.py` but off by default.
+- **The third look did not transfer.** It was the best of five variants on held-out requests, and on Pro it
+  fixed 9 targets and broke 10.
+- **Stock Holo on the same 134 Pro icons:** 61 in one look, 69 with zoom, 95 when handed a close crop around the
+  target. Nyx-1 gets 59. On the 190 text targets Nyx-1 gets 156 and Holo 148 and 149.
 
 **Combining both looks adds little** (`phase9_fuse.py`). Weights chosen on held-out practice give 218 of 324
 against 215 for the normal click. That is within noise, so the click path is unchanged.
@@ -86,5 +101,5 @@ python forge/phase9_click.py
 python forge/phase9_train.py click1 --click --screens 2130 --check 710 --init results/nyx_phase9/zoom1/best.pt
 python forge/phase9_train.py click1 --bench --init results/nyx_phase9/click1/best.pt
 python forge/phase9_icons.py
-python forge/phase9_train.py icon1 --click --icons --screens 1550 --check 775 --init results/nyx_phase9/click1/best.pt
+python forge/phase9_train.py icon2 --click --icons --screens 700 --check 350 --lr 5e-5 --init results/nyx_phase9/click1/best.pt
 ```
