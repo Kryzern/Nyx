@@ -39,3 +39,22 @@ RTX 5070 Ti, seconds per training screen, means of three or four screens.
 - The first run on new data still works out the wrong guesses, at about 6.4 seconds. They are saved per checkpoint.
 - The fast path scores 155 of 247 held-out targets against 154, so answers are preserved.
 - Two questions at once saves 0.14 seconds but peaks at 13.1 GB. Batching the vision encoder gains nothing.
+
+## FP8 (`fast_fp8.py`, off by default)
+
+Block-scaled FP8 multiplies for the frozen language layers, with one Triton kernel that scales, converts and packs
+the inputs. Its output matches PyTorch's own reference packing bit for bit.
+
+| Rows x in x out | BF16 | FP8 with packing |
+|---|---:|---:|
+| 960 x 2560 x 9216 | 0.600 ms | 0.155 ms |
+| 960 x 9216 x 2560 | 0.547 ms | 0.200 ms |
+
+- **Accuracy:** all 150 layers in FP8 score 152 of 247 held-out targets, against 155.
+- **Real use:** a new screen takes 748 ms instead of 878 with the 72 MLP layers, 701 with all 150. A click takes
+  690 and 668 ms instead of 745. Medians of three screens.
+- **Training gets slower:** 4.2 to 4.5 seconds a screen for the MLP layers, against 4.0. For one close-up the GPU
+  work falls from 207 to 149 ms, but Python needs 326 ms to launch it, up from 240. Launching is the limit now.
+- **Gradients:** cosine match with BF16 is 0.99 for the MLP layers and 0.85 for all 150, so train with MLP only.
+
+The close-up shape never changes, so recording the pass once as a CUDA graph should remove most of the launch time.

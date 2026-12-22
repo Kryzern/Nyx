@@ -10,6 +10,7 @@ import torch
 
 from eye_pointer import EyePointer
 from fast_attention import quick
+from fast_fp8 import pick, swap
 from innerzoom import engine, inside
 from phase10_data import held, visits
 from phase8_tiles import pro
@@ -78,7 +79,7 @@ def step(p,g,image,args,rng,share,totals):
         right.append(jittered(size,box,rng))
         del out,loss
     mark("tiles")
-    numbers = p.zoom(right+[r for some in wrong for r in some],batch=args.batch,keep=False,learn=args.eyes)
+    numbers = p.zoom(right+[r for some in wrong for r in some],keep=False,learn=args.eyes,again=args.batch)
     spare = iter(numbers[len(right):])
     traps = [[next(spare) for _ in some] for some in wrong]
     asked = []
@@ -111,6 +112,8 @@ def engine_for(args):
     p = EyePointer(quick(trim(engine())))
     load(p,args.init)
     p.hold = args.hold
+    for _,_,m in pick(p.net,args.fp8) if getattr(args,"fp8",None) else ():
+        swap(m,learn=args.mode=="train")
     args.saved = OUT/"guesses"/f"{digest(args.init.read_bytes())[:16]}-{args.wrong}.json"
     args.guesses = json.loads(args.saved.read_bytes()) if args.saved.exists() else {}
     return p
@@ -235,7 +238,8 @@ if __name__=="__main__":
     a.add_argument("--labels",type=int,default=4)
     a.add_argument("--wrong",type=int,default=1)
     a.add_argument("--views",type=int,default=4)
-    a.add_argument("--batch",type=int,default=1,help="close-ups read at once")
+    a.add_argument("--batch",type=int,default=1,help="close-ups learned from at once")
+    a.add_argument("--fp8",choices=("mlp","all"),help="run frozen language layers in block-scaled FP8")
     a.add_argument("--hold",type=int,default=24,help="layers kept in memory, not recomputed, while a close-up learns")
     a.add_argument("--together",type=int,default=1,help="questions asked at once; two need 13 GB")
     a.add_argument("--tiles",type=int,default=5,help="views per first-look question")

@@ -146,8 +146,8 @@ class EyePointer(ZoomPointer):
         seen = self.new.where(x[row,at[:,4]].float())[:,0]+self.new.peak*peak
         return [(logits[:,i:i+v],offset[:,i:i+v],seen[i:i+v]) for i in range(0,n*v,v)]
 
-    def zoom(self,rects,batch=4,keep=True,learn=False):
-        """As in phase 9. With learn=True, call `backward_eyes` after the question losses."""
+    def zoom(self,rects,batch=4,keep=True,learn=False,again=1):
+        """As in phase 9. With learn=True, call `backward_eyes` after the question losses: it re-reads `again` at once."""
         self.forget()
         tiles,where = self.state,self.rects
         with torch.no_grad():
@@ -167,7 +167,7 @@ class EyePointer(ZoomPointer):
                                       for p in patches(views).chunk(len(some))])
                 parts.append(self._read(embeds))
                 if learn:
-                    self.again.append(embeds)
+                    self.again += embeds.split(again)
             self.state = self._merge(parts)
         if learn:
             # The questions leave their gradients on the stored close-ups.
