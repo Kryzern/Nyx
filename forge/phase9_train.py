@@ -19,7 +19,7 @@ from zoom_pointer import ZoomPointer, around, jittered
 
 
 OUT = Path(__file__).resolve().parents[1]/"results"/"nyx_phase9"
-ZOOMS = 8
+WRONG = 2       # Of the model's own mistakes, shown as close-ups per target
 
 
 def rows_for(seed,fresh):
@@ -136,19 +136,19 @@ def train(args):
             if not torch.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
             # The model's own confident mistakes make the most useful wrong close-ups.
-            miss = next((xy for xy,_,_ in pointer.points(tuple(t.detach() for t in out),views,3)
-                         if not inside(xy,box)),None)
+            guesses = [p for p in pointer.points(tuple(t.detach() for t in out),views) if not inside(p[0],box)]
+            miss = [around(size,p[0]) for p in pointer.distinct(guesses,size,WRONG)]
             (loss*share).backward()
             totals[0] += loss.item()
             totals[1] += float((choose*good).sum(-1).mean())
             right.append(jittered(size,box,rng))
-            wrong.append(None if miss is None else around(size,miss))
+            wrong.append(miss)
             del out,loss
-        rects = right+[r for r in wrong if r is not None][:ZOOMS-len(right)]
-        numbers = pointer.zoom(rects)
+        numbers = pointer.zoom(right+[r for some in wrong for r in some],keep=False)
+        spare = iter(numbers[len(right):])
+        traps = [[next(spare) for _ in some] for some in wrong]
         for j,(label,box) in enumerate(picks):
-            own = [numbers[j]]+[n for n,r in zip(numbers[len(right):],[k for k,r in enumerate(wrong) if r is not None])
-                                if r==j]
+            own = [numbers[j],*traps[j]][:args.views]
             rest = [n for n in numbers if n not in own]
             views = own+rng.sample(rest,min(len(rest),args.views-len(own)))
             rng.shuffle(views)

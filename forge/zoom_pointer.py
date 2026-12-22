@@ -54,32 +54,39 @@ class ZoomPointer(SharePointer):
         return super().look(image,batch)
 
     def forget(self):
-        """Drop close-ups. The cached tiles stay valid for the next question."""
-        base = getattr(self,"base",None)
-        if base and len(self.rects)>base:
-            pick = lambda t:None if t is None else t[:base].clone()
-            s = self.state
-            self.state = dict(kv={k:tuple(pick(t) for t in v) for k,v in s["kv"].items()},rest=pick(s["rest"]),
-                              **{n:[pick(t) for t in s[n]] for n in ("conv","state","taps")})
-            self.rects = self.rects[:base]
-        self.base = None
+        """Drop close-ups and go back to the cached tiles, which stay valid for the next question."""
+        saved,self.saved = getattr(self,"saved",None),None
+        if saved is not None:
+            self.state,self.rects = saved
 
     @torch.no_grad()
-    def zoom(self,rects,batch=4):
-        """Read close-ups of the current screen and append them. Returns their view numbers."""
-        if self.base is None:
-            self.base = len(self.rects)
-        parts = [self.state]
+    def zoom(self,rects,batch=4,keep=True):
+        """Read close-ups of the current screen. Views become the overview, then these.
+
+        keep=False frees the tiles, for training, where the next screen replaces them anyway.
+        """
+        self.forget()
+        tiles,where = self.state,self.rects
+        pick = lambda t:None if t is None else t[:1].clone()
+        overview = dict(kv={n:tuple(pick(t) for t in v) for n,v in tiles["kv"].items()},rest=pick(tiles["rest"]),
+                        **{n:[pick(t) for t in tiles[n]] for n in ("conv","state","taps")})
+        if keep:
+            self.saved = tiles,where
+        else:
+            self.state = None
+        del tiles
+        parts = [overview]
         for i in range(0,len(rects),batch):
             some = rects[i:i+batch]
             views = torch.stack([resize(self.screen,DETAIL,r) for r in some])
             embeds = torch.stack([self.vision.encode(self.vision.visual.patch_embed(p))
                                   for p in patches(views).chunk(len(some))])
             parts.append(self._prefix(embeds))
-        first = len(self.rects)
         self.state = self._merge(parts)
-        self.rects = [*self.rects,*rects]
-        return list(range(first,len(self.rects)))
+        self.rects = [where[0],*rects]
+        if not keep:
+            self.screen = None                  # Forces a full read next time: the tiles are gone.
+        return list(range(1,len(self.rects)))
 
     def reward_loss(self,out,label_box,views):
         """-log P(click lands in the box), plus light shaping toward its centre and a good view."""
@@ -141,8 +148,7 @@ class ZoomPointer(SharePointer):
     @torch.no_grad()
     def click(self,label,k=3,sure=None):
         """Answer from the tiles; zoom unless the first look is at least `sure`."""
-        if self.base is not None:
-            self.forget()
+        self.forget()
         size = self.rects[0][2:]
         views = list(range(len(self.rects)))
         out = self.logits(label)
