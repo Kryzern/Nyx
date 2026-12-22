@@ -1,5 +1,6 @@
 """Train look, propose, zoom, decide on the exact click-in-box reward. Starts from a phase 8 checkpoint."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 from pathlib import Path
@@ -46,6 +47,17 @@ def worded(name):
     if {g["image"] for g in rows}&{g["image"] for g in held}:
         raise ValueError("Held-out screen in training")
     return rows,held
+
+
+def ahead(rows,n=4):
+    """Decode the next screens on other threads, so the GPU does not wait for the disk."""
+    with ThreadPoolExecutor(n) as pool:
+        jobs = [pool.submit(read,g) for g in rows[:n]]
+        for i,g in enumerate(rows):
+            image = jobs.pop(0).result()
+            if i+n<len(rows):
+                jobs.append(pool.submit(read,rows[i+n]))
+            yield g,image
 
 
 def spoken(label,box,rng):
@@ -104,7 +116,13 @@ def restore(pointer,path):
 
 def train(args):
     torch.manual_seed(args.seed)
-    rows,held = worded(args.words) if args.words else rows_for(args.seed,not args.old)
+    if args.click:
+        from phase9_click import split
+        parts = split(args.seed)
+        rows,held = parts["train"],parts["held"]
+        args.held = len(held)
+    else:
+        rows,held = worded(args.words) if args.words else rows_for(args.seed,not args.old)
     rows = rows[args.skip:args.skip+args.screens]
     held = held[:args.held]
     folder = OUT/args.name
@@ -140,10 +158,10 @@ def train(args):
     if args.check<=len(rows):
         check(0)
     rng = random.Random(args.seed+1)
-    for i,g in enumerate(rows,1):
-        pointer.look(read(g))
+    for i,(g,image) in enumerate(ahead(rows),1):
+        pointer.look(image)
         size = pointer.rects[0][2:]
-        picks = [(spoken(t,b,rng),b) for t,b in rng.sample(g["targets"],min(args.labels,len(g["targets"])))]
+        picks = [(t if args.click else spoken(t,b,rng),b) for t,b in rng.sample(g["targets"],min(args.labels,len(g["targets"])))]
         share = 1/len(picks)/args.accumulate
         right,wrong = [],[]
         for label,box in picks:
@@ -217,6 +235,7 @@ if __name__=="__main__":
     p.add_argument("--sure",type=float)
     p.add_argument("--old",action="store_true",help="skip the later download")
     p.add_argument("--words",default="",help="rewritten labels from phase9_words")
+    p.add_argument("--click",action="store_true",help="train on the Click-100k requests")
     p.add_argument("--screens",type=int,default=6000)
     p.add_argument("--skip",type=int,default=0)
     p.add_argument("--labels",type=int,default=4)
