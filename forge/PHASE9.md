@@ -26,7 +26,7 @@ pointer heads. The objective is the exact probability that the click lands in th
 | Tile sharing, one look (`share1`) | 159 (49.1%) | |
 | Same, plus close-ups, untrained on them (`zero`) | 193 (59.6%) | |
 | Close-ups trained on 2,400 screens (`zoom1`) | 192 (59.3%) | practice rose 75.6 -> 83.4% |
-| **Click-100k requests, 2,130 screens (`click1`)** | **215 (66.4%)** | 719 ms click; first look alone 51.9% |
+| **Click-100k requests, 2,130 screens (`click1`)** | **215 (66.4%)** | 724 ms click; first look alone 51.9% |
 | Stock Holo reading our first close-up | 212 (65.4%) | |
 | Any of Holo's three close-up answers right | 247 (76.2%) | a ceiling, not a score |
 
@@ -71,6 +71,9 @@ Click-100k and the video-app set state no licence, and some labels were written 
 releasing weights trained on them.
 
 `phase9_icons.py` adds 30,672 requests on 937 frames from 60+ apps, and puts most practice on icon-shaped targets.
+
+**Combining both looks adds little** (`phase9_fuse.py`). Weights chosen on held-out practice give 218 of 324
+against 215 for the normal click. That is within noise, so the click path is unchanged.
 
 The earlier attempt, Holo rewriting names as requests (`phase9_words.py`), was stopped at 1,150 of 1,600
 screens. Its halfway check had gone from 254 to 245 of 320, and it was never scored on Pro.
