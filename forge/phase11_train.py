@@ -114,7 +114,7 @@ def check(p,sets):
 
 def train(args):
     torch.manual_seed(args.seed)
-    rows = mix(args.seed+args.fresh,args.screens,args.labels)
+    rows = mix(args.seed+args.fresh,args.screens,args.labels,args.icons)
     folder = OUT/args.name
     folder.mkdir(parents=True,exist_ok=True)
     p,places = ready(args.init),Places(args.init)
@@ -201,6 +201,7 @@ if __name__=="__main__":
     a.add_argument("--eye-lr",type=float,default=1e-4)
     a.add_argument("--seed",type=int,default=23)
     a.add_argument("--first",action="store_true",help="score the starting point too")
+    a.add_argument("--icons",type=float,default=.6,help="icon-shaped share of each screen's targets")
     a.add_argument("--fresh",type=int,default=0,help="another draw of training screens")
     options = a.parse_args()
     torch.set_num_threads(3)

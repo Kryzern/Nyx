@@ -19,7 +19,7 @@ from phase9_click import RIDDLE, request, split
 from phase9_train import small
 
 
-SHARES = dict(apps=.55,click=.25,molmo=.20)
+SHARES = dict(apps=.30,gta=.30,click=.30,molmo=.10)
 UNSEEN = ("Altium_Designer","Adobe_Lightroom","Fusion_360","Cubase","IBM_SPSS","GIMP")
 
 
