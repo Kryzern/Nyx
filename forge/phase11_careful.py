@@ -44,10 +44,22 @@ def pictures(part):
                 yield im
 
 
+ASK = .6      # Holo only ever reads the least trusted 60%, by the practice cut-off, fixed before looking at Pro
+
+
+def cutoff(name,q=ASK):
+    trust = sorted(t["trust"] for t in load(name,"checks"))
+    return trust[int(len(trust)*q)]
+
+
 def reading(name,part):
+    limit = cutoff(name)
     model,out,start = Stock("4b"),[],time.time()
     rows = load(name,part)
     for i,(t,image) in enumerate(zip(rows,pictures(part),strict=True),1):
+        if t["trust"]>=limit:
+            out.append(None)
+            continue
         rects = [around(image.size,p) for p in t["places"]]
         clock = time.perf_counter()
         said = read(model,[image.crop(r).resize(DETAIL,Image.Resampling.LANCZOS) for r in rects],t["label"])
@@ -62,7 +74,7 @@ def reading(name,part):
 
 def choose(t,h,sure,near):
     """The pointer's answer, unless it is unsure, Holo disagrees with it, and Holo is confident somewhere else."""
-    if t["trust"]>=sure:
+    if t["trust"]>=sure or h is None:
         return t["xy"],False
     far = lambda p:math.hypot((p[0]-t["xy"][0])*h["size"][0],(p[1]-t["xy"][1])*h["size"][1])
     said = [(v,p) for v,p in zip(h["logp"],h["points"]) if p]
@@ -84,8 +96,7 @@ if __name__=="__main__":
         torch.cuda.set_per_process_memory_fraction(.84)
         reading(name,sys.argv[3])
     else:
-        trust = sorted(t["trust"] for t in load(name,"checks"))
-        cuts = [0.]+[trust[int(len(trust)*q)] for q in (.2,.3,.4,.5,.6,.75)]+[2.]
+        cuts = [0.]+[cutoff(name,q) for q in (.1,.2,.3,.4,.5,ASK)]
         best = None
         for sure in cuts:
             for near in (15,30,60):
