@@ -26,6 +26,7 @@ pointer heads. The objective is the exact probability that the click lands in th
 | Tile sharing, one look (`share1`) | 159 (49.1%) | |
 | Same, plus close-ups, untrained on them (`zero`) | 193 (59.6%) | |
 | Close-ups trained on 2,400 screens (`zoom1`) | 192 (59.3%) | practice rose 75.6 -> 83.4% |
+| **Click-100k requests, 2,130 screens (`click1`)** | **215 (66.4%)** | 719 ms click; first look alone 51.9% |
 | Stock Holo reading our first close-up | 212 (65.4%) | |
 | Any of Holo's three close-up answers right | 247 (76.2%) | a ceiling, not a score |
 
@@ -54,18 +55,33 @@ Half set (162 targets):
 - Whether tile sharing itself helps. The matched `--alone` control was stopped partway and must be rerun.
 - Real task success. These are single clicks on still images.
 
-## Request-style labels
+## Better data (`click1`)
 
-`phase9_words.py` shows Holo a crop with the element outlined and asks for the request a person would make.
-Boxes never change. Three quarters of training labels use the request and the rest keep the interface name.
-Checks now use requests too, on the same 40 held-out screens.
+`phase9_click.py` keeps four parts of Click-100k: tutorial frames of professional apps, UI-Vision elements,
+recorded Windows use and OmniACT desktop. It drops 76 examples whose screens look like ScreenSpot-Pro images
+(difference hash) and near-copies of held-out screens. Training used 7,387 requests on 2,130 screens.
+
+- Held-out requests: 51.2 -> 67.5% (160 targets). This check tracks Pro; the GroundCUA one did not.
+- Pro: 43 targets fixed and 20 broken against `zoom1` (sign test p = 0.005).
+- Text targets rose from 70.0 to 82.1%. **Icons stayed at 44.0% (59 of 134).**
+- Requests of three words or more rose from 56.9 to 65.8%. Shorter ones stayed at 68.8%.
+
+UI-Vision is a benchmark. Having trained on part of it, we cannot report a UI-Vision score.
+Click-100k and the video-app set state no licence, and some labels were written by Claude. Check both before
+releasing weights trained on them.
+
+`phase9_icons.py` adds 30,672 requests on 937 frames from 60+ apps, and puts most practice on icon-shaped targets.
+
+The earlier attempt, Holo rewriting names as requests (`phase9_words.py`), was stopped at 1,150 of 1,600
+screens. Its halfway check had gone from 254 to 245 of 320, and it was never scored on Pro.
 
 ## Commands
 
 ```
 python forge/phase8_data.py 7000 more
-python forge/phase9_words.py held --held --labels 8 --group 10
-python forge/phase9_words.py ask1 --screens 1650
-python forge/phase9_train.py ask1 --words ask1 --screens 1600 --init results/nyx_phase9/zoom1/best.pt
-python forge/phase9_train.py ask1 --bench --init results/nyx_phase9/ask1/best.pt
+python forge/phase9_click.py
+python forge/phase9_train.py click1 --click --screens 2130 --check 710 --init results/nyx_phase9/zoom1/best.pt
+python forge/phase9_train.py click1 --bench --init results/nyx_phase9/click1/best.pt
+python forge/phase9_icons.py
+python forge/phase9_train.py icon1 --click --icons --screens 1550 --check 775 --init results/nyx_phase9/click1/best.pt
 ```

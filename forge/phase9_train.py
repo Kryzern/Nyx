@@ -75,6 +75,12 @@ def spoken(label,box,rng):
     return text[:200]
 
 
+def small(size,box):
+    """Icon-shaped: small and roughly square on screen."""
+    w,h = (box[2]-box[0])*size[0],(box[3]-box[1])*size[1]
+    return .55<=w/h<=1.8 and w*h/size[0]/size[1]<=.0015
+
+
 @torch.no_grad()
 def score(pointer,rows,k=3,sure=None,clock=False):
     """rows: (image key, image loader, label, box). Labels are only used to mark the answer."""
@@ -97,11 +103,13 @@ def score(pointer,rows,k=3,sure=None,clock=False):
         x,y = (box[0]+box[2])/2*size[0],(box[1]+box[3])/2*size[1]
         near = [q[0]<=x<q[2] and q[1]<=y<q[3] for q in (around(size,p) for p in r["places"])]
         out.append(dict(image=key,label=label,box=list(box),hit=inside(r["xy"],box),first_hit=inside(r["first"],box),
-                        covered=any(near),picked=bool(near) and near[r["pick"]],ms=ms,**r))
+                        icon=small(size,box),covered=any(near),picked=bool(near) and near[r["pick"]],ms=ms,**r))
     pointer.new.train()
     n = len(out)
+    icons = [r["hit"] for r in out if r["icon"]]
     pct = lambda name:round(100*sum(bool(r[name]) for r in out)/n,1)
     return dict(n=n,hits=sum(r["hit"] for r in out),rate=pct("hit"),first=pct("first_hit"),covered=pct("covered"),
+                icons=f"{sum(icons)}/{len(icons)}",
                 picked=pct("picked"),zoomed=pct("zoomed"),click_ms=round(statistics.median(r["ms"] for r in out)),
                 look_ms=round(statistics.median(looks))),out
 
@@ -120,6 +128,9 @@ def train(args):
         from phase9_click import split
         parts = split(args.seed)
         rows,held = parts["train"],parts["held"]
+        if args.icons:
+            from phase9_icons import visits
+            rows = visits(args.seed,args.screens,args.labels)
         args.held = len(held)
     else:
         rows,held = worded(args.words) if args.words else rows_for(args.seed,not args.old)
@@ -236,6 +247,7 @@ if __name__=="__main__":
     p.add_argument("--old",action="store_true",help="skip the later download")
     p.add_argument("--words",default="",help="rewritten labels from phase9_words")
     p.add_argument("--click",action="store_true",help="train on the Click-100k requests")
+    p.add_argument("--icons",action="store_true",help="with --click: mostly icon targets from the video apps")
     p.add_argument("--screens",type=int,default=6000)
     p.add_argument("--skip",type=int,default=0)
     p.add_argument("--labels",type=int,default=4)
