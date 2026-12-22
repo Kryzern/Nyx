@@ -34,8 +34,25 @@ def rows_for(seed,fresh):
     return rows,held
 
 
+def worded(name):
+    """Screens whose names were rewritten as requests. Checks use the requests, as people do."""
+    load = lambda n:[dict(g,path=str(CUA/(g["image"]+".png"))) for g in
+                     json.loads((CUA/"words"/(n+".json")).read_bytes())["groups"]]
+    rows,held = load(name),load("held")
+    for g in rows:
+        g["targets"] = [((name,text),box) for name,box,text in g["targets"]]
+    for g in held:
+        g["targets"] = [(text or name,box) for name,box,text in g["targets"]]
+    if {g["image"] for g in rows}&{g["image"] for g in held}:
+        raise ValueError("Held-out screen in training")
+    return rows,held
+
+
 def spoken(label,box,rng):
     """People ask for things; interfaces only name them. Vary the wording, never the target."""
+    if isinstance(label,(tuple,list)):
+        name,text = label
+        return text if text and rng.random()<.75 else name
     if rng.random()<.6:
         return label
     text = rng.choice(("click {}","click on {}","open {}","select {}","choose {}","the {} option","{} button",
@@ -87,7 +104,7 @@ def restore(pointer,path):
 
 def train(args):
     torch.manual_seed(args.seed)
-    rows,held = rows_for(args.seed,not args.old)
+    rows,held = worded(args.words) if args.words else rows_for(args.seed,not args.old)
     rows = rows[args.skip:args.skip+args.screens]
     held = held[:args.held]
     folder = OUT/args.name
@@ -199,6 +216,7 @@ if __name__=="__main__":
     p.add_argument("--places",type=int,default=3)
     p.add_argument("--sure",type=float)
     p.add_argument("--old",action="store_true",help="skip the later download")
+    p.add_argument("--words",default="",help="rewritten labels from phase9_words")
     p.add_argument("--screens",type=int,default=6000)
     p.add_argument("--skip",type=int,default=0)
     p.add_argument("--labels",type=int,default=4)
