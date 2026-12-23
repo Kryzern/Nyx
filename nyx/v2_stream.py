@@ -1918,6 +1918,17 @@ def dedupe_pending_typing(actions, pending: str) -> tuple[tuple[Any, ...], bool]
     return tuple(a for i, a in enumerate(acts) if i not in drop), True
 
 
+def counts_changed(before: Any, after: Any) -> bool:
+    """A number in a control's name moved ('Cart (1)' is now 'Cart (2)'). The page text leaves links out, so a
+    second "Add to cart" looked as if nothing had happened and was pressed three times (12-23)."""
+    if not isinstance(before, str) or not isinstance(after, str) or not before:
+        return False
+    counts = lambda t: set(re.findall(r"[^,|:]*?\(\d+\)", t))
+    b, a = counts(before), counts(after)
+    names = lambda c: {re.sub(r"\(\d+\)", "", x).strip() for x in c}
+    return bool(names(a - b) & names(b - a))
+
+
 def sent_fields(actions, held: dict | None = None) -> set[str]:
     """Names of fields this act typed into and then sent off with a button or Enter. They empty themselves
     (12-23 mail: 'Reply' was blank because it had been sent, done was refused, and it went out twice).
@@ -5153,6 +5164,9 @@ class StreamAgent:
                         # list without it. Typed text that names one of THIS list's options is a pick.
                         if not await asyncio.to_thread(self._cmb_editable, lab[4:]):
                             combo, option, used = lab[4:], nxt.text.strip(), 2
+                    elif nxt.op == "key" and re.fullmatch(r"\d{1,3}", (nxt.keys or "").strip()):
+                        # 12-23 cart: quantity opened, key '3', on to the next field: the 3 was never confirmed.
+                        combo, option, used = lab[4:], nxt.keys.strip(), 2
                 elif a.op == "click" and lab.lower().startswith("item:") and getattr(self, "_open_cmb", None):
                     combo, option = self._open_cmb, lab[5:]
                 elif a.op == "click" and lab.lower().startswith("item:") and "\u2026" not in lab:
@@ -5797,7 +5811,8 @@ class StreamAgent:
                     "screen_text_now": self._viewport_text(), **self._anchor()}, "same form refused"
         self._form_held = ""
         run_, why_ = self._saves().stop_at(str(self.goal or ""), actions, getattr(self, "_last_listing", "")
-                                           or getattr(self, "_intro_controls", "") or "")
+                                           or getattr(self, "_intro_controls", "") or "",
+                                           getattr(self, "_picked_note", None) or "")
         if why_ and not self._overridden():
             self.log(f"[page] {why_}")
             if not run_:
@@ -6148,6 +6163,7 @@ class StreamAgent:
         changed = {"appeared": [t for t in text_now if t not in before_set][:10],
                    "disappeared": [t for t in text_before if t not in now_set][:10]}
         self._last_meaningful_changed = bool(changed["appeared"] or changed["disappeared"]
+                                             or counts_changed(getattr(self, "_last_listing", ""), listing)
                                              or getattr(self, "_opened_new", False))
         click_hits: list[str] = []
         if self.root and any(a.op in ("click", "double", "right") for a in actions):
@@ -6390,7 +6406,11 @@ class StreamAgent:
                 # one. Read more, and cut spec-soup names so more items fit.
                 budget = max(budget, int(os.environ.get("SLIP_TEXT_BUDGET", "4500")))
             if wide:
-                rows = [(*x[:4], x[4][:100].rstrip() + "\u2026", x[5]) if len(x[4]) > 110 and not
+                # A list of spec-soup names is cut short so more of them fit; an e-mail or an article is what
+                # there is to read (12-23: "Express please" stood past the 100th letter and was never seen).
+                long_ = sum(len(x[4]) > 110 for x in rows)
+                room = 100 if os.environ.get("SLIP_LONG_TEXT", "1") == "0" else max(100, min(1500, 3000 // max(long_, 1)))
+                rows = [(*x[:4], x[4][:room].rstrip() + "\u2026", x[5]) if len(x[4]) > room + 10 and not
                         x[4].startswith("Address and search bar") else x for x in rows]
             if cards:
                 import page_text

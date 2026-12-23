@@ -93,13 +93,14 @@ class SaveWatch:
         return {"needs_saving": f"This page has a '{button}' button. Press it before you open another section or finish, "
                                 "or the change is lost."}
 
-    def stop_at(self, goal: str, actions: Sequence[Any], listing: Any) -> tuple[int, str]:
+    def stop_at(self, goal: str, actions: Sequence[Any], listing: Any, picked: str = "") -> tuple[int, str]:
         """(how many of these steps to run, why) when they change something and then follow a link away from a page
         whose Save button was not pressed. (len, "") = run them all. Said once per set of changes."""
         n, button = len(actions), save_button(listing)
         if os.environ.get("SLIP_SAVE_NOTE", "1") == "0" or not button or _NOT_ASKED.search(goal or ""):
             return n, ""
         open_, box = list(self.changed), ""
+        open_ += [m.strip() for m in re.findall(r'(?:^|; )([^=;]+?) = "', picked or "") if m.strip() not in open_]
         for i, a in enumerate(actions):
             label = (a.target_label or "").strip()
             name = label.split(":", 1)[-1].strip()
@@ -157,6 +158,7 @@ class Forms:
         self.filled: dict[str, str] = {}
         self.picked: set[str] = set()
         self.sent: dict[tuple, int] = {}
+        self.opened: dict[str, str] = {}         # fields clicked in this form: lower case -> as named
         self.asked: set[tuple] = set()
 
     def _walk(self, actions: Sequence[Any], done: bool) -> tuple | None:
@@ -181,6 +183,12 @@ class Forms:
     def ran(self, actions: Sequence[Any], emptied: bool, appeared: Sequence[str]) -> None:
         """After an act. emptied: the page cleared the fields, so the form went out."""
         key = self._walk(actions, True)
+        for a in actions:
+            label = (a.target_label or "").strip()
+            if a.op == "click" and label.startswith("Edit:") and "search" not in label.lower():
+                self.opened[label[5:].strip().lower()] = label[5:].strip()
+        if key:
+            self.opened = {}
         if emptied:
             if key and not any(_FAILED.search(str(t)) for t in appeared):
                 self.sent.setdefault(key, 0)
@@ -214,6 +222,13 @@ class Forms:
             return ""
         key = self._walk(actions, False)
         last = (actions[-1].target_label or "")
+        blank = {m[1].strip().lower() for t in now for m in [_FIELD.match(str(t))] if m and not m[2].strip()}
+        typed = {f for f, _ in key[0]} if key else set()
+        forgot = [name for low, name in self.opened.items() if low in blank and low not in typed]
+        if key and forgot and last[4:].strip().lower() == key[1] and ("blank", key[1]) not in self.asked:
+            self.asked.add(("blank", key[1]))
+            return (f"NOT sent yet: you opened {', '.join(forgot)} but nothing was typed there, it is still empty. Fill it in, then "
+                    f"press '{key[1]}'. If it should stay empty, press '{key[1]}'.")
         if not key or len(key[0]) < 2 or last[4:].strip().lower() != key[1] or (key[1], key[0]) in self.asked:
             return ""
         form = (key[1], key[0])

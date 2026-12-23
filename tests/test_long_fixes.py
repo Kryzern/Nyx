@@ -9,7 +9,7 @@ import pick
 from v2_agent import ClosedLoopAgent
 from answer_check import gap_missing
 from page_notes import Forms, Pages, SaveWatch, form_sent, parts_sent
-from v2_stream import dedupe_nested, sent_fields
+from v2_stream import counts_changed, dedupe_nested, sent_fields
 
 CELL, BTN, LINK, CHK, TEXT = "50029", "50000", "50005", "50002", "50020"
 
@@ -190,6 +190,25 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(SaveWatch().stop_at(self.goal, saved, self.page), (3, ""))
         self.assertEqual(SaveWatch().stop_at(self.goal, acts, "Btn:Share usage data, Link:Display"), (2, ""))
         self.assertEqual(SaveWatch().stop_at(self.goal, acts[1:], self.page), (1, ""))
+
+    def test_a_field_that_was_opened_and_left_empty(self):
+        f = Forms()
+        f.ran([act("click", "Edit:Title"), act("type", text="Project review")], False, [])
+        f.ran([act("click", "Edit:Location")], False, [])
+        now = ['Title = "Project review"', 'Location = ""']
+        self.assertIn("Location", f.untouched([act("click", "Btn:Save")], now))
+        self.assertEqual(f.untouched([act("click", "Btn:Save")], now), "")
+        self.assertEqual(f.untouched([act("click", "Edit:Location"), act("type", text="Borealis"), act("click", "Btn:Save")], now), "")
+
+    def test_a_count_that_moved_is_a_change(self):
+        self.assertTrue(counts_changed("Link:Cart (1), Btn:Add to cart", "Link:Cart (2), Btn:Add to cart"))
+        self.assertFalse(counts_changed("Link:Cart (1), Btn:Add", "Link:Cart (1), Btn:Add"))
+        self.assertFalse(counts_changed("Link:Inbox (3)", "Link:Cart (1)"))
+
+    def test_a_dropdown_choice_counts_as_unsaved(self):
+        n, why = SaveWatch().stop_at(self.goal, [act("click", "Link:Notifications")], self.page, 'Time zone = "Lisbon"')
+        self.assertEqual(n, 0)
+        self.assertIn("Time zone", why)
 
     def test_the_browsers_own_save_popup_is_not_the_page(self):
         w = SaveWatch()
