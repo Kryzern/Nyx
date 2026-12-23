@@ -1,9 +1,10 @@
 import asyncio
 import sys
+import time
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nyx"))
-from nyx1_brain import Session, parse, parse_short
+from nyx1_brain import Session, _won, check, counted, parse, parse_short, tile
 
 
 def call(inner):
@@ -80,6 +81,26 @@ class Memory(unittest.TestCase):
         s.result("act", {"ok": False, "status": "no_evidence", "text_changed": "no visible text changed"})
         self.assertEqual(s.did[-1], "k down left -> worked, now: keys pressed, the picture shows the result")
         self.assertTrue(s.playing())
+
+    def test_the_number_on_the_page_decides(self):
+        self.assertTrue(counted("get to a score of 128", ["BEST | 90", "SCORE | 132"]))
+        self.assertFalse(counted("get to a score of 128", ["SCORE | 104", "BEST | 1328"]))
+        self.assertFalse(counted("a score over 132", ["SCORE | 132"]))
+        self.assertTrue(counted("reach 500 points", ["Score: 1,020"]))
+        self.assertIsNone(counted("get to a tile of 128", ["SCORE | 900"]))
+        self.assertEqual((tile("get to a tile of 128"), tile("a 64 tile"), tile("a score of 128")), (128, 64, None))
+
+    def test_stops_only_after_he_played(self):
+        s = Session("get to a score of 128")
+        s.did, s.screen = ["click Btn:A -> worked"], ["SCORE | 844"]          # an old game's score
+        self.assertFalse(asyncio.run(s.reached()))
+        s.open = ("act", "key down")
+        s.result("act", {"ok": True, "screen_text_now": ["SCORE | 132"]})
+        self.assertTrue(asyncio.run(s.reached()))
+
+    def test_the_last_check_agrees(self):
+        _won["g"] = time.monotonic()
+        self.assertTrue(asyncio.run(check("g", None, ""))["done"])
 
     def test_controls_and_pages(self):
         s = Session("order it")

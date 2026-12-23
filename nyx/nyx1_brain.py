@@ -279,7 +279,7 @@ class Session:
         self.earlier: dict[str, str] = {}                   # page address -> what it said
         self.last, self.notes, self.past = "", [], ""
         self.open: tuple[str, str] | None = None            # the call that waits for its result
-        self.board, self.listed, self.turns = False, [], 0
+        self.board, self.listed, self.turns, self.grid, self.moved = False, [], 0, "", False
         self.wake, self.n, self.misses = asyncio.Event(), 0, 0
 
     # What Nyx sends -------------------------------------------------------------------------------------------------
@@ -331,6 +331,7 @@ class Session:
                 self.earlier[before] = " | ".join(self.said(self.screen))[:3000]
             self.screen = now
         self.board = "grid_on_screen" in r
+        self.grid = str(r.get("grid_on_screen") or (self.grid if (self.open or ("", ""))[1].startswith("key ") else ""))
         what = self.open[1] if self.open else name
         ok = r.get("ok") is not False and not str(r.get("status", "")).startswith(("refused", "repeat", "not_"))
         change = r.pop("text_changed", None) or {}
@@ -350,6 +351,7 @@ class Session:
             came.append(f"the cursor is in {cursor[1]}, type now")
         if what.startswith("key "):
             what = "k " + " ".join(w[4:] for w in what.split("; "))           # as he writes it himself
+            self.moved = True
         self.did.append(f"{what} -> " + ((f"worked, now: {'; '.join(came)[:220]}" if came else "nothing new appeared") if ok else
                                          "DID NOT WORK: " + str(r.get("message") or r.get("reason") or r.get("status") or "")[:320]))
         for k in ("goal", "done_so_far", "window_when_asked", "next", "screen", "steps", "ok", "text_cursor", "focused_now",
@@ -404,7 +406,15 @@ class Session:
         """In a game with a target: does the board show it? A fresh question every third turn, since a player looks at his next
         move and not at the score."""
         import end_check
+        told = counted(self.goal, self.screen) if self.did else None
+        if told is not None:                                # the page says the number itself: no need to look
+            return told and bool(self.moved)
         self.turns = self.turns + 1 if self.playing() else 0
+        want, near = tile(self.goal), board(self.frame, self.grid)
+        if self.turns and want and near:
+            said = await asyncio.to_thread(look, near, "What is the largest number on this board? Answer with that number only.", 8)
+            top = re.search(r"\d+", said)
+            return bool(top) and int(top[0]) >= want
         if not self.turns or self.turns % 3 or not end_check.has_target(self.goal):
             return False
         got = await check(self.goal, self.frame, " | ".join(self.said(self.screen)))
@@ -421,7 +431,8 @@ class Session:
         if not self.frame or PIXELS <= 0:
             return None
         from PIL import Image
-        im = Image.open(io.BytesIO(self.frame)).convert("RGB")
+        near = board(self.frame, self.grid) if self.playing() else None
+        im = Image.open(io.BytesIO(near or self.frame)).convert("RGB")
         k = (PIXELS / (im.width * im.height)) ** .5
         if k < 1:
             im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
@@ -447,7 +458,9 @@ class Session:
             self.wake.clear()
             start = time.perf_counter()
             if await self.reached():
-                text = 'done "Reached: the board shows it."'
+                _won[self.goal] = time.monotonic()
+                have = next((str(t) for t in self.screen if counted(self.goal, [t])), "")
+                text = f'done "Reached it{": " + have.replace(" | ", " ") if have else ""}."'
             else:
                 text = await asyncio.to_thread(self.ask, .5 if self.misses else 0.)
             took = round((time.perf_counter() - start) * 1000)
@@ -482,13 +495,62 @@ def look(frame: bytes | None, words: str, most: int = 60) -> str:
         return re.sub(r"<think>.*?</think>\s*", "", r.read().decode("utf8", "replace"), flags=re.S).strip()
 
 
+_COUNTER = r"(score|points?|level|coins?|round|wave|stage|streak|kills|lines)"
+
+
+def counted(goal: str, lines: list[str]) -> bool | None:
+    """'a score of 128' against 'SCORE | 132' in the page's own text. None: the text does not say."""
+    m = (re.search(rf"\b{_COUNTER}\b((?:\s+(?:of|to|at|least|above|over|is|reaches|hits))*)\s*(\d[\d,.]*)", goal, re.I)
+         or re.search(rf"(?P<over>\b(?:over|above|more than)\s+)?(?P<n>\d[\d,.]*)\s+(?P<what>points|coins|lines|kills)\b", goal, re.I))
+    if not m:
+        return None
+    named = "what" in m.re.groupindex
+    label, words, want = (m["what"], m["over"] or "", m["n"]) if named else (m[1], m[2], m[3])
+    number = lambda t: int(re.sub(r"\D", "", t) or 0)
+    labels = {label.lower().rstrip("s"), "score"} if label.lower().startswith("point") else {label.lower().rstrip("s")}
+    for line in lines:
+        got = re.match(r"\s*([A-Za-z]+)\s*[|:=]?\s*\"?(\d[\d,. ]*)", str(line))
+        if got and got[1].lower().rstrip("s") in labels:
+            return number(got[2]) > number(want) if re.search(r"above|over|more", words) else number(got[2]) >= number(want)
+    return None
+
+
+def board(frame: bytes | None, grid: str, margin: float = .06) -> bytes | None:
+    """The part of the picture with the board Nyx found, a little larger than the board itself."""
+    e = re.search(r"x=\[([\d, ]+)\].*?y=\[([\d, ]+)\]", grid or "")
+    if not frame or not e:
+        return None
+    from PIL import Image
+    im = Image.open(io.BytesIO(frame)).convert("RGB")
+    xs, ys = ([int(v) for v in g.split(",")] for g in e.groups())
+    pad = margin * (ys[-1] - ys[0]) * im.height
+    im = im.crop((max(0, int(xs[0] * im.width - pad) // 1000), max(0, int(ys[0] * im.height - pad) // 1000),
+                  min(im.width, int(xs[-1] * im.width + pad) // 1000), min(im.height, int(ys[-1] * im.height + pad) // 1000)))
+    if min(im.size) < 40:
+        return None
+    im.thumbnail((448, 448))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
+def tile(goal: str) -> int | None:
+    m = re.search(r"\btile\s+(?:of\s+)?(\d+)|\b(\d+)\s+tile", goal, re.I)
+    return int(m[1] or m[2]) if m else None
+
+
+_won: dict[str, float] = {}
+
+
 async def check(goal: str, frame: bytes | None, text: str, steps: Any = (), answer: str = "", **_: Any) -> dict[str, Any] | None:
     """end_check.check for him: is what was asked on the screen? Asked fresh, without what he claimed."""
+    if _won.get(goal, 0) > time.monotonic() - 10:           # measured a moment ago, on this very screen
+        return {"done": True, "missing": ""}
     try:
         said = await asyncio.to_thread(look, frame, (
-            f"Goal: {goal}\nLook only at the picture. First write what is on the board or in the counter that the goal is about, item by "
+            f"Goal: {goal}\nText on the screen: {text[:1500]}\nLook at the picture and the text. First write what is on the board or in the counter that the goal is about, item by "
             "item. Do not judge how it got there, for example whether a new game was started. Then end with YES if the end state in "
-            "the goal is in the picture now, or NO if it is not."), 160)
+            "the goal is there now, or NO if it is not."), 160)
     except OSError:
         return None
     ends = re.findall(r"\b(YES|NO)\b", said)

@@ -1134,7 +1134,8 @@ class ClosedLoopAgent:
                     and os.environ.get("SLIP_KEY_FAST", "1") != "0"):
                 # A game's arrow tap shows within a frame or two, or not at all (that direction
                 # cannot move): 12-19 bar, each no-op tap waited out 2-3.5 s.
-                timeout_ms = min(timeout_ms or 250, 250)
+                # The next tap of a run needs no more than that frame (12-23: 92 ms a key); the run as a whole is checked.
+                timeout_ms = min(timeout_ms or 250, int(os.environ.get("SLIP_KEY_FAST_MS", "40")))
             if spec.keys.lower().replace(" ", "") in ("ctrl+c", "ctrl+x", "ctrl+insert", "control+c", "control+x"):
                 # Copy changes nothing on screen: held-out explorer-copy (night 12-16) stopped at
                 # Ctrl+C as no_evidence and Ctrl+V never ran. The clipboard changing is the proof

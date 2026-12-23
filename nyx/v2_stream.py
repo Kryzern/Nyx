@@ -6069,7 +6069,10 @@ class StreamAgent:
             # ran to its 350 ms cap in Chrome after every act).
             await self._settle(ceiling_ms=150)
         else:
-            await self._settle(long=bool(actions) and changes_view(actions[-1]))
+            # After a run of arrow keys there is no page to wait for, only a slide of about 100 ms; ads around the board
+            # kept the window moving, so each turn waited out the full 400 ms (12-23).
+            await self._settle(long=bool(actions) and changes_view(actions[-1]),
+                               ceiling_ms=int(os.environ.get("SLIP_NAV_SETTLE_MS", "160")) if actions and _nav_only(actions) else None)
         page_before = getattr(self, "_page_before", None)
         self._page_before = None
         if page_before is not None and isinstance(self.desk, DisplayDesk):
