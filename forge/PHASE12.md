@@ -86,7 +86,21 @@ Neither beat the mark, so neither was scored on Pro.
   and `_merge` frees each part as it joins it.
 
 `phase12_both.py` trains both looks together, with the close-ups practising on what the learning scan proposes.
-`both1` is 6,000 screens, checked every 1,500.
+`both1` was stopped at its first check, 1,500 of 6,000 screens: 315 small, 190 big, 505 together.
+
+### One stage at a time
+
+Where `own3` loses its 105 Pro clicks: 29 in none of the three places, 35 in the wrong place, 41 in the right place but
+on the wrong spot. Handed the right 2x crop every time it still gets only 249 of 324, and 85% needs 276, so reading small
+targets has to improve as well as finding and choosing.
+
+- **Trusting the first place more** (no training): nothing. On Pro it would gain about 13 and lose 12.
+- **A trained chooser** on frozen features (`phase12_pick.py`): about +5 on practice with 478 training questions, about
+  +3 with 1,614. Set aside.
+- **Sharper close-ups, untrained** (`phase12_sharp.py`, 260 practice clicks, 174 right now): handed the target, 198 at 2x,
+  204 at 3x and 211 at 4x. As a real third look around his own click: 168, 174 and 175, fixing 9 and breaking 8 at 4x.
+- **A trained third look** (`phase12_third.py`): 4x, with its own copy of the question side, so the first two looks
+  cannot change. `third1` is 1,800 screens.
 
 ## Tools
 
