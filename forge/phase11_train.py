@@ -16,6 +16,7 @@ import torch
 
 from fast_attention import quick
 from innerzoom import engine
+from deep_pointer import DeepPointer
 from late_pointer import LatePointer
 from phase10_train import RESULTS, load
 from phase11_data import checks, mix
@@ -30,21 +31,29 @@ from zoom_pointer import around, jittered, shown
 OUT = RESULTS/"nyx_phase11"
 
 
-def ready(init,hold=24):
-    p = LatePointer(quick(trim(engine())))
+def ready(init,hold=24,deep=0):
+    """deep: rank of extra branches on every main projection, for close-ups only. A checkpoint that has them keeps them."""
+    ck = torch.load(init,map_location="cpu",weights_only=True)
+    if "deep" in ck:
+        deep = next(iter(ck["deep"].values())).size(0)
+    p = (DeepPointer if deep else LatePointer)(quick(trim(engine())))
     load(p,init)
     p.hold = hold
     p.split()
-    late = torch.load(init,map_location="cuda",weights_only=True).get("late")
-    if late:
+    if "late" in ck:
         for k,m in p.late.items():
-            m.load_state_dict(late[k])
+            m.load_state_dict(ck["late"][k])
+    if deep:
+        p.deepen(close=deep,first=0)
+        if "deep" in ck:
+            p.deep.load_state_dict(ck["deep"])
     return p
 
 
 def state_of(p,**more):
     return dict(new=p.new.state_dict(),eyes=p.eyes.state_dict(),probes=p.net.probes.state_dict(),
-                spatial=p.net.spatial.state_dict(),late={k:m.state_dict() for k,m in p.late.items()},**more)
+                spatial=p.net.spatial.state_dict(),late={k:m.state_dict() for k,m in p.late.items()},
+                **(dict(deep=p.deep.state_dict()) if hasattr(p,"deep") else {}),**more)
 
 
 @torch.no_grad()
@@ -117,15 +126,17 @@ def train(args):
     rows = mix(args.seed+args.fresh,args.screens,args.labels,args.icons)
     folder = OUT/args.name
     folder.mkdir(parents=True,exist_ok=True)
-    p,places = ready(args.init),Places(args.init)
+    p,places = ready(args.init,args.hold,args.deep),Places(args.init)
     for q in [*p.net.model.net.parameters(),*p.new.parameters(),*p.net.probes.parameters(),*p.net.spatial.parameters()]:
         q.requires_grad_(False)
     late = [q for m in p.late.values() for q in m.parameters()]
     for q in late:
         q.requires_grad_(True)
-    params = [*late,*p.eyes.parameters()]
-    opt = torch.optim.AdamW([dict(params=late,lr=args.lr),dict(params=list(p.eyes.parameters()),lr=args.eye_lr)],
-                            weight_decay=.01)
+    groups = [dict(params=late,lr=args.lr),dict(params=list(p.eyes.parameters()),lr=args.eye_lr)]
+    if hasattr(p,"deep"):
+        groups.append(dict(params=list(p.deep.parameters()),lr=args.deep_lr))
+    params = [q for g in groups for q in g["params"]]
+    opt = torch.optim.AdamW(groups,weight_decay=.01)
     steps = max(1,len(rows)//args.accumulate)
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt,lambda s:min(1,(s+1)/20)*(.05+.475*(1+math.cos(math.pi*min(1,s/steps)))))
@@ -157,7 +168,7 @@ def train(args):
         if i%100==0 or i==len(rows):
             places.save()
             torch.save(state_of(p,screen=i),folder/"last.pt")
-        if i%args.check==0 or i==len(rows):
+        if args.check and (i%args.check==0 or i==len(rows)):
             test(i)
     print("DONE",args.name,flush=True)
 
@@ -199,6 +210,9 @@ if __name__=="__main__":
     a.add_argument("--every",type=int,default=5)
     a.add_argument("--lr",type=float,default=3e-5)
     a.add_argument("--eye-lr",type=float,default=1e-4)
+    a.add_argument("--deep",type=int,default=0,help="rank of extra close-up branches on every main projection")
+    a.add_argument("--deep-lr",type=float,default=2e-5)
+    a.add_argument("--hold",type=int,default=24)
     a.add_argument("--seed",type=int,default=23)
     a.add_argument("--first",action="store_true",help="score the starting point too")
     a.add_argument("--icons",type=float,default=.6,help="icon-shaped share of each screen's targets")

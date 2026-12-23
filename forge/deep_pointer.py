@@ -32,7 +32,8 @@ class DeepPointer(LatePointer):
         where = dict(projections(self.net))
         self.where_all = where
         self.deep = nn.ModuleDict({k:Low(m,close) for k,m in where.items()}).cuda().float()
-        self.wide = nn.ModuleDict({k:Low(m,first) for k,m in where.items()}).cuda().float()
+        # first=0 leaves the first look exactly as it was, so its saved proposals stay valid
+        self.wide = nn.ModuleDict({k:Low(m,first) for k,m in where.items()} if first else {}).cuda().float()
         return self
 
     @contextmanager
