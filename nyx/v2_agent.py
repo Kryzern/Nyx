@@ -27,6 +27,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Sequence
 
 from live_perception import ControlCandidate, LivePerceptionPipeline
+import nyx1_eye
 from os_events import OsEvents, SceneBus, Stamp, list_monitors
 from v2_contract import Decision, Observation, Point, Rect
 from v2_executor import Executor, Step, StepResult
@@ -412,6 +413,13 @@ def value_point(root: int, label: str) -> tuple[int, int] | None:
         return hits[0] if len(hits) == 1 else None
     except Exception:
         return None
+
+
+def _button_sized(bounds: Rect) -> bool:
+    """A named box this small is a tool, not a page (12-23 Method Draw, miniPaint: every tool is a plain
+    <div>, and naming one was refused as "the whole page"). SLIP_SMALL_SURFACE=0 refuses it as before."""
+    w, h = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    return os.environ.get("SLIP_SMALL_SURFACE", "1") != "0" and 0 < w <= 220 and 0 < h <= 120
 
 
 def closest_label(label: str, candidates):
@@ -853,13 +861,14 @@ class ClosedLoopAgent:
         if spec.op in ("click", "double", "right"):
             pt = spec.point
             resolved_uniquely = False
+            described = False           # the label describes something nameless; nyx-1 was not sure where it is
             resolve_err: str | None = None
             # Resolve unique UIA label first (stripping role prefixes like Menu:/Btn:); otherwise snap + verify.
             if spec.target_label and candidates:
                 unique, resolve_err = self._resolve_unique_candidate(spec.target_label, candidates, pt)
                 if unique is not None:
                     # A surface name identifies a coordinate system, not a button.
-                    if str(unique.control_type) in ("50025", "50026", "50030", "50033") or \
+                    if (str(unique.control_type) in ("50025", "50026", "50030", "50033") and not _button_sized(unique.bounds)) or \
                             unique.label.strip().casefold() in ("drawing canvas", "canvas", "drawing area"):
                         l, t, r, b = unique.bounds
                         if not pt or not (l <= pt[0] < r and t <= pt[1] < b):
@@ -878,6 +887,12 @@ class ClosedLoopAgent:
                 elif pt is not None:
                     _, clean_label = self._split_role_label(spec.target_label)
                     pt = snap_uia_candidate(pt, clean_label, candidates)
+                    if nyx1_eye.on() and root and not resolve_err:
+                        # It described something with no name and gave a rough point: nyx-1 finds the exact one.
+                        seen = nyx1_eye.point(root, clean_label)
+                        if seen is not None:
+                            pt, resolved_uniquely = seen, True
+                        described = seen is None and not strict
             if pt is None and not spec.target_label and root:
                 # Game view: a click with no point means "at the crosshair" (window centre).
                 try:
@@ -915,6 +930,11 @@ class ClosedLoopAgent:
                 _, clean_label = self._split_role_label(spec.target_label)
                 pt = ocr_point(root, clean_label)
                 resolved_uniquely = pt is not None
+            if pt is None and spec.target_label and not resolve_err and root and nyx1_eye.on():
+                # No name and no readable words: let nyx-1 look for it.
+                _, clean_label = self._split_role_label(spec.target_label)
+                pt = nyx1_eye.point(root, clean_label)
+                resolved_uniquely = pt is not None
             if pt is None and spec.target_label and not resolve_err and _resolve_on():
                 # Resolve, don't refuse (12-18 real set: 36 "label not found"): the closest
                 # name on screen by words, if one clearly wins.
@@ -931,7 +951,8 @@ class ClosedLoopAgent:
                 # Amazon filter checkboxes missed by a few pixels, "you clicked slightly above").
                 pt = snap_to_control(pt, candidates)
             if not resolved_uniquely:
-                mismatch = self._verify_click_point(pt, spec.target_label, candidates)
+                # A description is not a name to compare: keep the model's own point, as for a click with no label.
+                mismatch = self._verify_click_point(pt, None if described else spec.target_label, candidates)
                 if mismatch is not None:
                     return None, mismatch
             region = evidence_region(pt, bounds, spec.expected_change_rect, pad_px=self.pad_px)

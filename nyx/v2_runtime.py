@@ -33,7 +33,7 @@ from typing import Any, Callable, Protocol, Sequence
 
 from live_perception import ControlCandidate, LivePerceptionPipeline
 from os_events import SceneBus, Stamp
-from v2_contract import Decision, Observation, Point, Rect, SceneEvent
+from v2_contract import Decision, Observation, Point, Rect, SceneEvent, plain_name
 from v2_executor import Executor, Step, StepResult
 from v2_live_adapter import ActionSpec, GeminiLiveTransport, build_uia_candidate_provider
 
@@ -1610,7 +1610,7 @@ def uia_names_at(point: Point) -> tuple[str, ...] | None:
     # none (an unnamed glyph inside a button): live, label "Tools" (the toolbar group)
     # validated a click that landed on the Color picker button inside it.
     def own(el) -> list[str]:
-        return [v.strip() for v in (el.CurrentName, el.CurrentAutomationId) if v and v.strip()]
+        return [v.strip() for v in (plain_name(el.CurrentName), el.CurrentAutomationId) if v and v.strip()]
     names = own(element) if element else []
     if element and not names:
         try:

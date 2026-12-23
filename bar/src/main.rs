@@ -203,6 +203,7 @@ struct App {
     key_saved: [bool; 4],
     brain: String,                            // "" = Gemini Live, or a keyed brain from brains.json
     perms: String,                            // "" = Ask (3 s countdown), "Never", "Go ahead", "Bypass" (perms.py)
+    eyes: String,                             // "" = Off, "On": nyx-1 finds unnamed icons (nyx1_eye.py)
     devices: Arc<Mutex<(Vec<String>, Vec<String>)>>,
     target: Option<HWND>,
     cap_h: f32,
@@ -700,6 +701,23 @@ impl App {
         self.root_dir.join("results").join("settings.json")
     }
 
+    /// nyx-1, the local model that finds unnamed icons. Its row shows only where results/nyx1.json says how to run it.
+    fn eyes_known(&self) -> bool {
+        self.root_dir.join("results").join("nyx1.json").exists()
+    }
+
+    fn eyes_running() -> bool {
+        std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], 8799)),
+                                             std::time::Duration::from_millis(120)).is_ok()
+    }
+
+    /// Load it or free its graphics memory. Only ever from the settings row.
+    fn switch_eyes(&self, on: bool) {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new(self.python_exe()).current_dir(&self.root_dir)
+            .args(["nyx\\nyx1_eye.py", if on { "--start" } else { "--stop" }]).creation_flags(CREATE_NO_WINDOW).spawn();
+    }
+
     fn refresh_devices(&self) {
         let devices = self.devices.clone();
         let py = self.python_exe();
@@ -745,6 +763,7 @@ impl App {
         self.editing_key = None;
         self.brain = get("brain");
         self.perms = perms_label(&get("permissions")).to_string();
+        self.eyes = if self.eyes_known() && Self::eyes_running() { "On".into() } else { String::new() };
         self.refresh_devices();
         self.refresh_key_status();
     }
@@ -775,6 +794,7 @@ impl App {
             .map(|v| v.into_iter().skip(1).collect())
             .unwrap_or_default();
         let (list, cur) = match kind { 0 => (mics, st.2.clone()), 1 => (spk, st.3.clone()), 3 => (brains, self.brain.clone()), 4 => (vec!["Never".to_string(), "Go ahead".to_string(), "Bypass".to_string()], self.perms.clone()),
+                                       5 => (vec!["On".to_string()], self.eyes.clone()),
                                        _ => (voices, st.4.clone()) };
         let mut all = vec![String::new()];
         all.extend(list);
@@ -786,8 +806,11 @@ impl App {
 
     fn pick_setting(&mut self, kind: u8, name: String) {
         let path = self.settings_path();
+        if kind == 5 {
+            self.switch_eyes(name == "On");
+        }
         if let Some(st) = self.settings.as_mut() {
-            match kind { 0 => st.2 = name, 1 => st.3 = name, 3 => self.brain = name, 4 => self.perms = name, _ => st.4 = name }
+            match kind { 0 => st.2 = name, 1 => st.3 = name, 3 => self.brain = name, 4 => self.perms = name, 5 => self.eyes = name, _ => st.4 = name }
             // Merge into the file so keys the agent or other tools keep there survive.
             let mut v: serde_json::Value = std::fs::read_to_string(&path).ok()
                 .and_then(|t| serde_json::from_str(&t).ok()).filter(|v: &serde_json::Value| v.is_object())
@@ -797,6 +820,7 @@ impl App {
             v["voice"] = st.4.clone().into();
             v["brain"] = self.brain.clone().into();
             v["permissions"] = (match self.perms.as_str() { "Never" => "never", "Go ahead" => "auto", "Bypass" => "bypass", _ => "ask" }).into();
+            if kind == 5 { v["nyx1"] = (if self.eyes == "On" { "on" } else { "" }).into(); }
             let _ = std::fs::write(self.settings_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
         }
     }
@@ -1150,6 +1174,7 @@ impl App {
         let mut settings_vals: Vec<(f32, &'static str, String, bool)> = Vec::new();
         let brain_now = self.brain.clone();
         let perms_now = self.perms.clone();
+        let eyes_now = self.eyes_known().then(|| self.eyes.clone());
         let key_saved_now = self.key_saved;
         let editing_key_now = self.editing_key;
         let scroll_now = self.settings_scroll;
@@ -1161,6 +1186,9 @@ impl App {
                 (3u8, "Brain", if brain_now.is_empty() { "Gemini Live".into() } else { brain_now.clone() }, false),
                 (4u8, "Permissions", if perms_now.is_empty() { "Ask".into() } else { perms_now.clone() }, false),
             ];
+            if let Some(eyes) = eyes_now {
+                all_rows.push((5u8, "nyx-1 eyes", if eyes.is_empty() { "Off".into() } else { eyes }, false));
+            }
             for (ki, (label, _, _)) in KEY_SLOTS.iter().enumerate() {
                 let status = if editing_key_now == Some(ki) {
                     "Type or paste above, press Enter…".to_string()
@@ -1829,6 +1857,7 @@ fn main() -> windows::core::Result<()> {
             key_saved: [false; 4],
             brain: String::new(),
             perms: String::new(),
+            eyes: String::new(),
             settings_rows: Vec::new(),
             devices: Arc::new(Mutex::new((Vec::new(), Vec::new()))),
             target: None,

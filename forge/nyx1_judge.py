@@ -6,10 +6,12 @@ words Yes and No. Three questions are added up on the scale they had on the firs
 import json
 from pathlib import Path
 import re
+from types import SimpleNamespace
 
 import torch
 from PIL import Image, ImageDraw
 
+from fast_fp8 import pack, pick, swap
 import phase11_train
 from zoom_pointer import GRID, around
 
@@ -37,13 +39,19 @@ def repack(*modules):
     held = {id(t):t for m in modules for t in (*m.parameters(),*m.buffers()) if t.is_cuda}
     for t in held.values():
         t.data = t.data.cpu()
+    fp8 = {id(m):m for some in modules for m in some.modules() if hasattr(m,"packed")}
+    for m in fp8.values():
+        m.packed = [tuple(t.cpu() for t in m.packed[0])]
     torch.cuda.empty_cache()
     for t in held.values():
         t.data = t.data.cuda()
+    for m in fp8.values():
+        m.packed = [tuple(t.cuda() for t in m.packed[0])]
 
 
 class Checked:
-    def __init__(self,init):
+    def __init__(self,init,fp8=False,head=False):
+        """fp8: run every language layer in block-scaled FP8. head: keep the word table, to talk."""
         kept,make = {},phase11_train.engine
         def whole():
             net = make()
@@ -52,7 +60,7 @@ class Checked:
                      for some in (("Yes","yes"," Yes"),("No","no"," No"))]
             token = {str(i):m.proc.tokenizer.encode(str(i),add_special_tokens=False)[0] for i in range(10)}
             token["end"] = m.proc.tokenizer.convert_tokens_to_ids("<|im_end|>")
-            kept.update(token=token,digits={k:m.net.lm_head.weight[i].detach().float().clone() for k,i in token.items()},holo=m,layers=list(m.core.language_model.layers),
+            kept.update(token=token,digits={k:m.net.lm_head.weight[i].detach().float().clone() for k,i in token.items()},holo=m,head=m.net.lm_head.weight.detach() if head else None,layers=list(m.core.language_model.layers),
                         rows=[m.net.lm_head.weight[w].detach().float().clone() for w in words])
             return net
         phase11_train.engine = whole
@@ -63,7 +71,13 @@ class Checked:
         self.p.new.eval()
         self.holo,self.layers,self.rows = kept["holo"],torch.nn.ModuleList(kept["layers"]),kept["rows"]
         self.token,self.digits = kept["token"],kept["digits"]
-        p = self.p
+        p,self.head = self.p,kept["head"]
+        if fp8:
+            for _,_,m in pick(SimpleNamespace(model=SimpleNamespace(layers=self.layers),depth=len(self.layers))):
+                swap(m)
+            self.head = pack(self.head) if head else None
+            kept.clear()
+            torch.cuda.empty_cache()
         repack(*(m for m in (self.holo.net,self.layers,p.new,p.eyes,p.net.probes,p.net.spatial,*p.late.values())
                  if isinstance(m,torch.nn.Module)))
         self.scale = json.loads(SCALE.read_text()) if SCALE.exists() else None
@@ -89,6 +103,8 @@ class Checked:
             for s,j in zip(*[t.tolist() for t in (cell[i]*v[i]).topk(60)]):
                 x,y = p.to_screen(views[i],((j%wide+float(shift[i,j,0]))/wide,(j//wide+float(shift[i,j,1]))/h))
                 found.append((s+(i==lead and j==int(cell[i].argmax())),x*size[0],y*size[1]))      # `click`'s answer leads
+        _,a,b = max(found)
+        self.sure = min(1.,sum(s-(s>1) for s,x,y in found if max(abs(x-a),abs(y-b))<apart))    # Votes near the first spot
         out = []
         for _,x,y in sorted(found,reverse=True):
             if all(max(abs(x-a),abs(y-b))>=apart for a,b in [*tried,*out]):

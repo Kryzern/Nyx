@@ -31,6 +31,7 @@ import vision_loop
 import time
 from typing import Any, Sequence
 
+import nyx1_eye
 from os_events import OsEvents, Stamp, list_monitors
 from v2_agent import (ClosedLoopAgent, agent_live_config, display_root, sandbox_guard,
                       _describe, _parse_rect, action_signature, wait_for_model)
@@ -104,13 +105,21 @@ if os.environ.get("SLIP_COPY_EXACT", "1") != "0":
         "expand or reword it. Work out counts and durations from today's date. Before an answer "
         "that compares things, state each value with where it came from, then the conclusion.")
 
+if nyx1_eye.on():
+    STREAM_INSTRUCTION += (
+        " When the thing to click has NO name in 'Visible controls' (an icon or a drawing), still fill target_label: "
+        "describe it in a few plain words, what it is and what it looks like ('the eraser tool, a pink block'), and "
+        "give x,y as well. A second pair of eyes then finds the exact spot from your words.")
+
 
 _STEP_FIELDS = {
     "op": {"type": "STRING", "description": "click | double | right | type | key | scroll | drag | look | zoom. "
                                              "right = right-click: opens that item's menu (save image as, copy link, "
                                              "open in new tab, set as background, properties ...); its entries then "
                                              "come first in visible_controls under OPEN ON TOP."},
-    "target_label": {"type": "STRING", "description": "exact control name from Visible controls ('' only for canvas/type/key)"},
+    "target_label": {"type": "STRING", "description": "exact control name from Visible controls" + (
+        "; if it has no name there, a short description of it, with x,y" if nyx1_eye.on() else "") +
+        " ('' only for canvas/type/key)"},
     "end_label": {"type": "STRING", "description": "drop target control name for drag (e.g. folder name)"},
     "text": {"type": "STRING", "description": "text for type"},
     "cell": {"type": "ARRAY", "items": {"type": "INTEGER"},
@@ -4334,7 +4343,7 @@ class StreamAgent:
         self._arrivals = {}
         self._lost_confirms = 0
         self._dead_key_acts = 0
-        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
+        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._refused_only = ""; self._ran_any = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
         self._last_sig = None
         self._active = False
         self._last_activity = time.perf_counter()
@@ -7221,7 +7230,7 @@ class StreamAgent:
         self._early_waits = 0
         self._lost_confirms = 0
         self._dead_key_acts = 0
-        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._playback_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
+        self._empty_bounced = False; self._answer_bounced = False; self._gap_bounced = False; self._copy_bounced = False; self._refused_only = ""; self._ran_any = False; self._playback_bounced = False; self._seen_text = ""; self._tab_text = {}; self._added = set(); self._tab_was_named = False
         await self.send_frame()
         obs, _ = self._observation()
         _, listing = self._controls(obs)
@@ -7542,6 +7551,18 @@ class StreamAgent:
                                     self.log("[done?] refused: summary copies the previous task's answer")
                                     self._last_activity = time.perf_counter()
                                     continue
+                                if (os.environ.get("SLIP_REFUSED_DONE", "1") != "0" and getattr(self, "_refused_only", "")
+                                        and not getattr(self, "_ran_any", False) and not self._overridden()):
+                                    # 12-23 Method Draw: its only click was refused, and it reported
+                                    # "Chosen the line tool". Said once; the next done is accepted.
+                                    why, self._refused_only = self._refused_only, ""
+                                    await self._respond(call, {"ok": False, "status": "nothing_ran",
+                                        "message": "Nothing has been done yet: your action was refused before any input ("
+                                                   + why + "). Do it another way, for example click it by x,y on the "
+                                                   "newest image, or tell the user it could not be done.", **self._anchor()})
+                                    self.log("[done?] refused: every action was refused, nothing ran")
+                                    self._last_activity = time.perf_counter()
+                                    continue
                                 if (os.environ.get("SLIP_ANSWER_CHECK", "1") != "0" and claim
                                         and not (getattr(self, "_answer_bounced", False) and getattr(self, "_gap_bounced", False))
                                         and not self._overridden()):
@@ -7856,6 +7877,10 @@ class StreamAgent:
                                     continue
                             self._acting = True
                             result, desc = await self.handle_act(call)
+                            if str(result.get("status")) in ("refused_before_input", "refused"):
+                                self._refused_only = str(result.get("reason") or "it was refused")[:300]
+                            else:
+                                self._ran_any = True
                             if getattr(self, "overlay", None) and os.environ.get("SLIP_THINK_STATUS", "1") != "0":
                                 # Between steps the model is deciding: the orb shows it thinking.
                                 self.overlay.show("working", "Thinking")

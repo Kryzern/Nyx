@@ -67,11 +67,12 @@ class Frozen(torch.autograd.Function):
 def swap(module,learn=False):
     """Run a frozen, bias-free linear layer in FP8. Its forward hooks still run. `learn` keeps a way back."""
     w = module.weight.detach()
-    ahead,back = pack(w),pack(w.T.contiguous()) if learn else None
+    back = pack(w.T.contiguous()) if learn else None
+    module.packed = [pack(w)]                               # The only reference, so the weights can be moved after loading
     module.weight.data = w.new_empty(0)
     def forward(x):
         flat = x.reshape(-1,x.size(-1))
-        y = Frozen.apply(flat,ahead,back) if learn and torch.is_grad_enabled() else multiply(pack(flat),ahead)
+        y = Frozen.apply(flat,module.packed[0],back) if learn and torch.is_grad_enabled() else multiply(pack(flat),module.packed[0])
         return y.view(*x.shape[:-1],-1)
     module.forward = forward
 

@@ -29,7 +29,7 @@ from live_perception import (
     map_atlas_point_to_screen,
     map_image_point_to_screen,
 )
-from v2_contract import Observation, Point, Rect
+from v2_contract import Observation, Point, Rect, plain_name
 
 ActionOp = Literal["click", "double", "right", "type", "key", "scroll", "drag", "abstain"]
 
@@ -1355,7 +1355,7 @@ def _read_uia_screen_controls(hwnd: int, max_controls: int = 400, *,
                             overlays.append((l, t, right, b))
                     except Exception:
                         pass
-                name = (el.CachedName or "").strip() or (el.CachedAutomationId or "").strip()
+                name = plain_name(el.CachedName) or (el.CachedAutomationId or "").strip()
                 if not name:
                     continue
                 out.append({"name": name, "bounds": (l, t, right, b), "enabled": bool(el.CachedIsEnabled),
@@ -1416,7 +1416,7 @@ def _read_uia_window_controls(
                 el = found.GetElement(i)
                 if not el or el.CurrentIsOffscreen:
                     continue
-                name = (el.CurrentName or "").strip() or (el.CurrentAutomationId or "").strip()
+                name = plain_name(el.CurrentName) or (el.CurrentAutomationId or "").strip()
                 if not name:
                     continue
                 r = el.CurrentBoundingRectangle

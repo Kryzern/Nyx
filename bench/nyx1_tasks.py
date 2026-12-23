@@ -271,7 +271,7 @@ class Recorder:
 
 class Nyx:
     """nyx-1 as the test sees it: PNG and words in, pixels out."""
-    def __init__(self,init,tries,names=0.):
+    def __init__(self,init,tries,names=0.,one=False):
         sys.path.insert(0,str(ROOT/"forge"))
         import torch
         from PIL import Image
@@ -280,7 +280,9 @@ class Nyx:
         self.tries,self.sync,self.names,self.how = tries,torch.cuda.synchronize,names,"eyes"
         if names:
             from nyx1_judge import Named
-            self.m = Named(init)
+            if one:
+                from nyx1_one import One
+            self.m = One(init) if one else Named(init)
         elif tries>1:
             from nyx1_judge import Checked
             self.m = Checked(init)
@@ -403,7 +405,7 @@ def main(args):
                 break
             except OSError:
                 time.sleep(.25)
-        point = Recorder(folder) if args.record else None if args.dry else Nyx(args.init,args.tries,args.names)
+        point = Recorder(folder) if args.record else None if args.dry else Nyx(args.init,args.tries,args.names,args.one)
         names = args.only.split(",") if args.only else list(TASKS if args.all else FRESH if args.fresh else [n for n in TASKS if n not in FRESH])
         pages = {n:Page(TASKS[n][0],size) for n in names}
         time.sleep(args.load)
@@ -449,6 +451,7 @@ if __name__=="__main__":
     a.add_argument("--size",default="1920x1080")
     a.add_argument("--only")
     a.add_argument("--names",type=float,default=0.,help="use a control's accessibility name when at least this sure")
+    a.add_argument("--one",action="store_true",help="the single FP8 copy that also talks (with --names)")
     a.add_argument("--all",action="store_true")
     a.add_argument("--record",action="store_true")
     a.add_argument("--fresh",action="store_true",help="the apps the self-check was not tuned on")

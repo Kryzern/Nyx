@@ -11,6 +11,7 @@ _sys.path[:0] = [str(_pl.Path(__file__).resolve().parents[1] / _d) for _d in ("n
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -69,8 +70,13 @@ def main() -> int:
     ap.add_argument("--kinds", default=",".join(KINDS))
     ap.add_argument("--label", default="gym")
     ap.add_argument("--seed0", type=int, default=100)
+    ap.add_argument("--env", action="append", default=[], help="K=V for the agent (A/B switches)")
     args = ap.parse_args()
+    for kv in args.env:
+        k, _, v = kv.partition("=")
+        os.environ[k.strip()] = v
     rect = S.main_rect()
+    stop = S._background_guards()                # SLIP_BACKGROUND=1: never take the user's foreground
     hwnd = open_chrome(rect)
     rows = []
     try:
@@ -106,6 +112,7 @@ def main() -> int:
                 print(f"{mark} {kind:8s} size={row['size']:>4} dist={row['first_dist']} clicks={row['n_clicks']} "
                       f"{row['wall_s']:>5}s  {row['desc']}", flush=True)
     finally:
+        stop()
         if win32gui.IsWindow(hwnd):
             win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
     print("\nkind       first-click hits   any hit   median dist   median time")
