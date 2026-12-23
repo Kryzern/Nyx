@@ -41,6 +41,7 @@ EVENTS = ROOT / "results" / "mcp_events.jsonl"
 WORK = ROOT / "results" / "brain_runs"
 TOOLS = ["slip_windows", "slip_attach", "slip_act", "slip_observe", "slip_open", "slip_done", "slip_instant"]
 LIVE, LIVE1 = "Gemini Live", "Gemini Live 1 (preview)"
+NYX1 = "nyx-1"                               # the local model does everything (nyx1_brain.py)
 
 DEFAULT = {
     "drivers": {
@@ -97,6 +98,10 @@ def _has_api_key(env_name: str) -> bool:
         return bool(os.environ.get(env_name, "").strip())
 
 
+def _nyx1_here() -> bool:
+    return (ROOT / "results" / "nyx1.json").exists()
+
+
 def _driver_available(spec: dict[str, Any]) -> bool:
     """Only show a brain in /settings if its API key or backing CLI is actually present."""
     cmd = [str(x) for x in (spec.get("cmd") or [])]
@@ -127,7 +132,7 @@ def options() -> list[str]:
     cfg = config()
     avail_drivers = [n for n, s in cfg["drivers"].items() if _driver_available(s)]
     avail_planners = [n for n, s in cfg["planners"].items() if _planner_available(s)]
-    return ([LIVE, LIVE1] + avail_drivers
+    return ([LIVE, LIVE1] + ([NYX1] if _nyx1_here() else []) + avail_drivers
             + [f"Live + {p} planner" for p in avail_planners])
 
 
@@ -157,6 +162,8 @@ def pick(goal: str, use_settings: bool = True) -> tuple[str, str]:
         word = m.group(1).lower()
         if word in ("live", "gemini"):
             return LIVE, m.group(2).strip()
+        if word in ("nyx-1", "nyx1") and _nyx1_here():
+            return NYX1, m.group(2).strip()
         if word in prefixes:
             return prefixes[word], m.group(2).strip()
     if not use_settings:

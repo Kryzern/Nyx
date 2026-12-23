@@ -5,9 +5,10 @@
   GET  /health
   POST /where?say=...     body: a PNG (or raw BGRA with ?w=&h=). Back: x, y in the picture, how sure, and the time
   POST /quit              free the graphics memory and leave
-  POST /say               body: {"messages": [...]}. Back: plain text as it is spoken
+  POST /say               body: {"messages": [...], "image": base64, "tools": [...]}. Back: plain text as it is spoken
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import base64
 import io
 import json
 import sys
@@ -80,11 +81,13 @@ class Door(BaseHTTPRequestHandler):
                     ms=round((time.perf_counter()-start)*1000))
 
     def say(self,body):
+        image = body.get("image")
+        image = Image.open(io.BytesIO(base64.b64decode(image))).convert("RGB") if image else None
         self.send_response(200)
         self.send_header("Content-Type","text/plain; charset=utf-8")
         self.end_headers()
         with self.voice:
-            for part in self.one.say(body["messages"],most=int(body.get("most",400)),heat=float(body.get("heat",0))):
+            for part in self.one.say(body["messages"],image,tools=body.get("tools"),most=int(body.get("most",400)),heat=float(body.get("heat",0))):
                 self.wfile.write(part.encode())
                 self.wfile.flush()
 

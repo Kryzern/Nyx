@@ -8,6 +8,7 @@ taking back a wrong guess is a matter of where the next one is written.
 """
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import threading
 import time
@@ -131,7 +132,7 @@ class Helper:
 
 class One(Named):
     """`where`-style clicks and names come from the parent classes; `say` streams words."""
-    SLOTS,AHEAD,SHORT = 4096,8,96
+    SLOTS,AHEAD,SHORT = int(os.environ.get("NYX1_SLOTS",32768)),8,96
 
     def __init__(self,init=BEST,fp8=True,helper=HELPER):
         super().__init__(init,fp8=fp8,head=True)
@@ -353,7 +354,7 @@ class One(Named):
             word,made,self.rounds = new[-1],made+len(new),self.rounds+1
             yield new
 
-    def ask(self,messages,image=None):
+    def ask(self,messages,image=None,tools=None):
         """The chat as nyx-1 reads it. image goes with the last message."""
         if isinstance(messages,str):
             messages = [dict(role="user",content=messages)]
@@ -361,14 +362,14 @@ class One(Named):
         if image is not None:
             rows[-1]["content"] = [dict(type="image"),dict(type="text",text=rows[-1]["content"])]
         proc = self.holo.proc
-        s = proc.apply_chat_template(rows,tokenize=False,add_generation_prompt=True,enable_thinking=False)
+        s = proc.apply_chat_template(rows,tokenize=False,add_generation_prompt=True,enable_thinking=False,tools=tools)
         return proc(text=[s],images=[image] if image is not None else None,return_tensors="pt").to("cuda")
 
-    def say(self,messages,image=None,most=400,heat=0.):
+    def say(self,messages,image=None,most=400,heat=0.,tools=None):
         """Yields text as it comes. Afterwards `spoke` holds first-word time, words and words a second."""
         tok = self.holo.proc.tokenizer
         start,first,ids,shown = time.perf_counter(),None,[],""
-        for new in self.tokens(self.ask(messages,image),most,heat):
+        for new in self.tokens(self.ask(messages,image,tools),most,heat):
             ids += [t for t in new if t!=self.end]
             text = tok.decode(ids)
             first = first or time.perf_counter()

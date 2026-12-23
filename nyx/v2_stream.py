@@ -8185,7 +8185,7 @@ class StreamAgent:
             entry = {"goal": goal, "status": ("not_done" if getattr(self, "_end_failed", False) else status),
                      "answer": _ans,
                      "checklist": list(self.checklist),
-                     "base_goal": getattr(self, "_base_goal", None) or goal, "brain": "live"}
+                     "base_goal": getattr(self, "_base_goal", None) or goal, "brain": getattr(self.session, "brain", "live")}
             prior = (getattr(self, "_memory_in", None) or {}).get("thread") or []
             save_window_memory(self.root, {**entry, "steps": list(getattr(self, "done_steps", []))[-12:],
                                            "thread": (list(prior) + [entry])[-4:]})
@@ -8423,7 +8423,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
                 last = load_window_memory(root)
                 prev = str((last or {}).get("brain") or "")
                 prev = "Haiku" if prev == "haiku" else prev
-                if prev in _brains.config()["drivers"]:
+                if prev in _brains.config()["drivers"] or prev == _brains.NYX1:
                     brain = prev
             if brain == _brains.LIVE1 and not args.model:
                 # Bar setting "Gemini Live 1 (preview)": the new model, opt-in (5 RPM, small quota).
@@ -8491,10 +8491,16 @@ async def _run_cli(args: argparse.Namespace) -> int:
         try:
             resume: dict[str, Any] | None = None
             spent = {"tokens": 0, "calls": 0}
+            local = brain == _brains.NYX1 and not voice
+            if local:
+                import contextlib
+                import nyx1_brain
+                tell = lambda s, c: overlay.show(s, c) if overlay else None      # noqa: E731
             for attempt in range(4):
               try:
-               async with genai.Client(api_key=gemini_key().strip()).aio as client:
-                async with model_policy.connect(client, "chat", cfg, model=model) as session:
+               async with (contextlib.nullcontext() if local else genai.Client(api_key=gemini_key().strip()).aio) as client:
+                async with (nyx1_brain.connect(args.goal, lambda s: print(s, flush=True), tell) if local else
+                            model_policy.connect(client, "chat", cfg, model=model)) as session:
                     agent = StreamAgent(session, desk, bus=ev.bus, root=root,
                                         log=lambda s: print(s, flush=True))
                     agent._resume = resume
