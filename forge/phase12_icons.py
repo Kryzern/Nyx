@@ -111,7 +111,10 @@ MENU = "File Edit View Insert Format Styles Table Form Tools Window Help Sheet D
 WORDS = "summary total quarter region budget draft layer note section figure result input plan review sample width height offset station survey profile margin source output value average target".split()
 
 
-def page(rng,rows):
+SIZES = [((1920,1080),1),((1920,1080),1),((2560,1440),1),((2560,1440),1.25),((3840,2160),1.5),((3840,2160),2),((1600,900),1),((3440,1440),1)]
+
+
+def page(rng,rows,sizes=SIZES):
     """One program window. Buttons carry data-n, the row they show."""
     app = rng.choices(["libreoffice","freecad","krita","qgis"],[.5,.25,.08,.17])[0]
     pool = [r for r in rows if r["app"]==app]
@@ -119,7 +122,7 @@ def page(rng,rows):
     pool = [r for r in pool if style in r["icons"]]
     dark = "dark" in style or style=="krita_dark" or (style in ("freecad","qgis") and rng.random()<.35)
     pool.sort(key=lambda r:r["cmd"].lower())
-    size,scale = rng.choice([((1920,1080),1),((1920,1080),1),((2560,1440),1),((2560,1440),1.25),((3840,2160),1.5),((3840,2160),2),((1600,900),1),((3440,1440),1)])
+    size,scale = rng.choice(sizes)
     W,H = round(size[0]/scale),round(size[1]/scale)
     px = rng.choice([16,16,20,24,24,32])
     pad = rng.choice([2,3,4,6])

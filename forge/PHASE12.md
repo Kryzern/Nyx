@@ -1,6 +1,6 @@
 # Phase 12: what limits the pointer, and new icons
 
-The pointer to use is still `own3` from phase 11: 328 of 447 on practice, 219 of 324 (67.6%) on the ScreenSpot-Pro
+The pointer to use is still `own3` from phase 11: 328 of 447 on practice, 191 of 337 on big screens, 219 of 324 (67.6%) on the ScreenSpot-Pro
 development slice. That slice has been looked at many times. 1,257 other targets stay unused for one final score.
 
 ## Can it learn what it misses? Yes
@@ -38,6 +38,34 @@ toolbars, ribbons and side palettes by a headless browser, with the button's own
 Kept: 1,060 screens, 79,143 targets. Dropped: 54 screens near a test or held-out screen, and all Krita screens, which
 the first batch drew in the wrong ink (fixed in the code, not redrawn). Icon sets of programs known to be in
 ScreenSpot-Pro were not fetched. The icons keep their own licences: check them before a release.
+
+`glyph1` (1,600 screens, a third of them these): practice 325, not scored on Pro.
+
+## Finding, not knowing: large screens
+
+Handed the same 672x384 crops that hold the target, `own3` gets 249 of 324 Pro targets and stock Holo 255. By itself
+`own3` gets 219. So 30 targets are lost while looking for the place, against 6 in total to Holo's reading.
+These are ceilings: the label chose the crop. Icons 84 against 95, text 165 against 160.
+
+| | Screens over 4 megapixels |
+|---|---:|
+| Pro development slice | 60% |
+| Phase 11 training mix | 2% |
+| The 447 practice clicks | 0% |
+
+The same practice clicks for `own3` (`phase12_big.py`, 152 of them):
+
+| Screen | Right | First look right | Right close-up picked |
+|---|---:|---:|---:|
+| As it is | 110 | 61.2% | 89.5% |
+| Doubled in size | 106 | 65.8% | 82.9% |
+| One window of a 4K desktop | 92 | 43.4% | 69.7% |
+
+Size alone costs little; other programs in view cost a lot. Some of that may be a second control with the same name.
+`big` in `checks` is stricter: 337 of the clicks on 109 large desktops, only where no other window's known labels
+share an important word. `own3` gets 191 (56.7%), so 519 of 784 together is the mark to beat.
+
+`phase12_large.py` builds the training side: 1,050 desktops, 595 icon screens and 853 MolmoPoint pages drawn at up to 5K.
 
 ## Tools
 

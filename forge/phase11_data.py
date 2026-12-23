@@ -59,8 +59,14 @@ def unseen(seed=23,count=200,per=4):
     return out
 
 
-def checks(seed=23):
+def small_checks(seed=23):
     return dict(zip(("requests","hand_icons"),held(seed)),unseen_apps=unseen(seed))
+
+
+def checks(seed=23):
+    """The 447 clicks of phase 11, and `big`: the same clicks on crowded large desktops (`phase12_large.py`)."""
+    path = ROOT/"big_held.json"
+    return dict(small_checks(seed),**(dict(big=json.loads(path.read_bytes())["groups"]) if path.exists() else {}))
 
 
 def mix(seed,count,labels=3,share=.6,shares=SHARES):

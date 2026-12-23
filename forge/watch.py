@@ -11,7 +11,7 @@ import sys
 import time
 
 RUNS = Path(__file__).resolve().parent.parent/"results"/"nyx_phase11"
-BEST = 328
+BEST = {447:328,784:519}             # Our best model, on the small practice clicks alone and with the big-screen ones
 LINE = re.compile(r"^(\d+) / (\d+) loss ([\d.]+) reward ([\d.]+).*? min ([\d.]+)",re.M)
 gpu = dict(at=0,text="")
 
@@ -50,7 +50,7 @@ def state():
     quiet = time.time()-path.stat().st_mtime
     status = "finished" if re.search(r"^DONE",text,re.M) else "stopped with an error" if re.search(r"^\w*Error",text,re.M) \
         else "quiet" if quiet>900 else "training"
-    return dict(name=path.stem,done=done,total=total,left=left,status=status,gpu=heat(),best=BEST,
+    return dict(name=path.stem,done=done,total=total,left=left,status=status,gpu=heat(),best=BEST[log["checks"][-1]["n"] if log.get("checks") else 784],
                 exams=log.get("exams",[]),checks=[dict(screen=c["screen"],hits=c["hits"],n=c["n"]) for c in log.get("checks",[])])
 
 
