@@ -94,6 +94,9 @@ class Places:
             p.look(image)
             for k,(t,_) in zip(keys,picks):
                 self.known[k] = propose(p,t)
+            if image.width*image.height>4e6:    # A 4K screen's tiles leave blocks too odd for the training pass
+                p.glance(image)
+                torch.cuda.empty_cache()
         return [[tuple(r) for r in self.known[k]] for k in keys]
 
 
@@ -177,6 +180,8 @@ def train(args):
     if (OUT/args.name/"skip").exists():         # A queued run that is no longer wanted
         return print("NOT RUN",args.name,flush=True)
     torch.manual_seed(args.seed)
+    # Past the card's own memory Windows spills into system RAM and training crawls. Hitting a limit frees the cache instead.
+    torch.cuda.set_per_process_memory_fraction(.86)
     rows = mix(args.seed+args.fresh,args.screens,args.labels,args.icons,
                **(dict(shares={k:float(v) for k,v in (q.split("=") for q in args.shares.split(","))}) if args.shares else {}))
     folder = OUT/args.name
