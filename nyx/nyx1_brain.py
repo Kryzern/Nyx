@@ -161,6 +161,8 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
     steps: list[dict[str, Any]] = []
     name = lambda n: controls[int(n) - 1] if 0 < int(n) <= len(controls) else None
     text = re.sub(r"^\s*Commands:\s*", "", text)
+    if re.match(r"\s*(k|key)\s", text):                    # "k down k down" or "key down; key up": the k is not a key
+        text = "k " + " ".join(w for w in re.split(r"[\s;,]+", text.split('"')[0]) if w and w.lower() not in ("k", "key"))
     for line in re.sub(r'(done|t|find|app)\s+"([^"]*)\n([^"]*)"', r'\1 "\2 \3"', text).splitlines():
         if not line.strip() or line.strip().startswith("```"):
             continue
@@ -277,7 +279,7 @@ class Session:
         self.earlier: dict[str, str] = {}                   # page address -> what it said
         self.last, self.notes, self.past = "", [], ""
         self.open: tuple[str, str] | None = None            # the call that waits for its result
-        self.board, self.listed = False, []
+        self.board, self.listed, self.turns = False, [], 0
         self.wake, self.n, self.misses = asyncio.Event(), 0, 0
 
     # What Nyx sends -------------------------------------------------------------------------------------------------
@@ -332,6 +334,8 @@ class Session:
         what = self.open[1] if self.open else name
         ok = r.get("ok") is not False and not str(r.get("status", "")).startswith(("refused", "repeat", "not_"))
         change = r.pop("text_changed", None) or {}
+        if isinstance(change, str) and change.startswith("no visible"):
+            change = {}
         came = [str(x) for x in (change.get("appeared") or () if isinstance(change, dict) else [change]) if not self.HIDE.match(str(x))]
         # "Link:Cart (2)" is new where "Link:Cart (0)" was: often the only sign that it worked.
         came = [c for c in self.controls if c not in were and re.search(r"\(\d+\)|^(Btn|Link|Tab):", c)][:4] + came if were else came
@@ -344,6 +348,8 @@ class Session:
         cursor = re.match(r"blinking in '(.+?)'", str(r.get("text_cursor") or ""))
         if cursor and "type" not in what:
             came.append(f"the cursor is in {cursor[1]}, type now")
+        if what.startswith("key "):
+            what = "k " + " ".join(w[4:] for w in what.split("; "))           # as he writes it himself
         self.did.append(f"{what} -> " + ((f"worked, now: {'; '.join(came)[:220]}" if came else "nothing new appeared") if ok else
                                          "DID NOT WORK: " + str(r.get("message") or r.get("reason") or r.get("status") or "")[:320]))
         for k in ("goal", "done_so_far", "window_when_asked", "next", "screen", "steps", "ok", "text_cursor", "focused_now",
@@ -381,11 +387,28 @@ class Session:
             part.append("LAST RESULT: " + self.last)
         if self.notes:
             part.append("NOTE: " + " ".join(self.notes[-2:]))
+        if SHORT and self.playing():
+            tried = self.did[-1].split(" -> ")[0]
+            part.append(f"You are playing with the keys; the last moves were '{tried}'. Look at the board in the picture and answer with one "
+                        "k line of 8 moves that uses at least two different directions.")
         part.append(f"REQUEST again: {self.goal}" + (
             "\nCommands:" if SHORT else "\n" "Is every part of it done? Then call done. Otherwise make the next call."))
         return [{"role": "system", "content": (SYSTEM_SHORT if SHORT else SYSTEM) + time.strftime("\nToday is %A %d %B %Y.")},
                 *([m for q, a in SHOWN for m in ({"role": "user", "content": q + "\n\n" + q.split("\n")[0].replace("REQUEST", "REQUEST again") + "\nCommands:"}, {"role": "assistant", "content": a})] if SHORT else []),
                 {"role": "user", "content": "\n\n".join(part)}]
+
+    def playing(self) -> bool:
+        return bool(self.did) and self.did[-1].startswith("k ") and set(self.did[-1].split(" -> ")[0].split()[1:]) <= ARROWS
+
+    async def reached(self) -> bool:
+        """In a game with a target: does the board show it? A fresh question every third turn, since a player looks at his next
+        move and not at the score."""
+        import end_check
+        self.turns = self.turns + 1 if self.playing() else 0
+        if not self.turns or self.turns % 3 or not end_check.has_target(self.goal):
+            return False
+        got = await check(self.goal, self.frame, " | ".join(self.said(self.screen)))
+        return bool(got and got["done"])
 
     def needs_eyes(self) -> bool:
         """Names say it all on most pages. He looks when there are few of them, on a board or canvas, or when stuck."""
@@ -410,7 +433,12 @@ class Session:
         body = json.dumps({"messages": self.prompt(), "image": self.picture() if self.needs_eyes() else None,
                            "tools": None if SHORT else TOOLS, "most": 260 if SHORT else 420, "heat": heat}).encode()
         with urllib.request.urlopen(urllib.request.Request(f"{nyx1_eye.URL}/say", body), timeout=40) as r:
-            return r.read().decode("utf8", "replace")
+            raw = b""
+            while chunk := r.read1(4096):
+                raw += chunk
+                if SHORT and re.match(rb"\s*k(ey)?\s", raw) and len(raw.split()) > 18:
+                    break                                   # eight moves are in; closing the line stops him
+            return raw.decode("utf8", "replace")
 
     # What Nyx reads -------------------------------------------------------------------------------------------------
     async def receive(self):
@@ -418,7 +446,10 @@ class Session:
             await self.wake.wait()
             self.wake.clear()
             start = time.perf_counter()
-            text = await asyncio.to_thread(self.ask, .5 if self.misses else 0.)
+            if await self.reached():
+                text = 'done "Reached: the board shows it."'
+            else:
+                text = await asyncio.to_thread(self.ask, .5 if self.misses else 0.)
             took = round((time.perf_counter() - start) * 1000)
             got = (parse_short(text, self.listed) if SHORT else None) or parse(text)
             text = re.sub(r"<think>.*?</think>\s*", "", text, flags=re.S)
@@ -455,9 +486,9 @@ async def check(goal: str, frame: bytes | None, text: str, steps: Any = (), answ
     """end_check.check for him: is what was asked on the screen? Asked fresh, without what he claimed."""
     try:
         said = await asyncio.to_thread(look, frame, (
-            f"The user asked: {goal}\nText on the screen: {text[:3000]}\nLook at the picture carefully. Say first what it shows of "
-            "exactly the thing that was asked for, for example the highest number on the board. Then end with YES if the "
-            "picture shows that it was reached, or NO if it does not."), 120)
+            f"Goal: {goal}\nLook only at the picture. First write what is on the board or in the counter that the goal is about, item by "
+            "item. Do not judge how it got there, for example whether a new game was started. Then end with YES if the end state in "
+            "the goal is in the picture now, or NO if it is not."), 160)
     except OSError:
         return None
     ends = re.findall(r"\b(YES|NO)\b", said)

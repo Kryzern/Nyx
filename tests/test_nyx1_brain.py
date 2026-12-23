@@ -49,6 +49,10 @@ class Short(unittest.TestCase):
         self.assertEqual(self.ops("k up left up"), [("key", "up"), ("key", "left"), ("key", "up")])
         self.assertEqual(self.ops("c3 click control 3"), [("click", "Btn:Save")])
 
+    def test_the_k_is_not_a_key(self):
+        for text in ("k down k left", "key down; key left", "k down left"):
+            self.assertEqual(self.ops(text), [("key", "down"), ("key", "left")])
+
     def test_stops_where_the_numbers_end(self):
         self.assertEqual(self.ops("c4\nc5"), [("click", "Link:Inbox")])
         self.assertIsNone(self.ops("c9"))
@@ -65,6 +69,17 @@ class Memory(unittest.TestCase):
         asyncio.run(s.send_realtime_input(text="rules\nVisible controls: Btn:A\nThis request follows earlier ones (last 5 s ago):\n- asked "
                                                "'get to a tile of 128'\nText cursor now: none"))
         self.assertIn("tile of 128", s.prompt()[-1]["content"])
+
+    def test_a_closed_dialog_and_moves(self):
+        s = Session("start over and win")
+        s.open = ("act", "click Btn:Yes")
+        s.result("act", {"ok": True, "text_changed": {"appeared": [], "disappeared": ["Really start over?"]}})
+        self.assertIn("closed: Really start over?", s.did[-1])
+        self.assertFalse(s.playing())
+        s.open = ("act", "key down; key left")
+        s.result("act", {"ok": False, "status": "no_evidence", "text_changed": "no visible text changed"})
+        self.assertEqual(s.did[-1], "k down left -> worked, now: keys pressed, the picture shows the result")
+        self.assertTrue(s.playing())
 
     def test_controls_and_pages(self):
         s = Session("order it")
