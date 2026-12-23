@@ -25,18 +25,21 @@ from phase8_train import held_rows
 from phase9_train import ahead, score
 from region_data import atomic, digest
 from share_pointer import trim
+from sight_pointer import SightPointer
 from zoom_pointer import around, jittered, shown
 
 
 OUT = RESULTS/"nyx_phase11"
 
 
-def ready(init,hold=24,deep=0):
+def ready(init,hold=24,deep=0,sight=0):
     """deep: rank of extra branches on every main projection, for close-ups only. A checkpoint that has them keeps them."""
     ck = torch.load(init,map_location="cpu",weights_only=True)
     if "deep" in ck:
         deep = next(iter(ck["deep"].values())).size(0)
-    p = (DeepPointer if deep else LatePointer)(quick(trim(engine())))
+    if "sight" in ck:
+        sight = next(iter(ck["sight"].values())).size(0)
+    p = (SightPointer if sight else DeepPointer if deep else LatePointer)(quick(trim(engine())))
     load(p,init)
     p.hold = hold
     p.split()
@@ -47,13 +50,20 @@ def ready(init,hold=24,deep=0):
         p.deepen(close=deep,first=0)
         if "deep" in ck:
             p.deep.load_state_dict(ck["deep"])
+    if sight:
+        if not deep:
+            p.deep = torch.nn.ModuleDict()      # The reader keeps only the branches it already has
+            p.wide,p.where_all = torch.nn.ModuleDict(),{}
+        p.open(rank=sight)
+        if "sight" in ck:
+            p.sight.load_state_dict(ck["sight"])
     return p
 
 
 def state_of(p,**more):
     return dict(new=p.new.state_dict(),eyes=p.eyes.state_dict(),probes=p.net.probes.state_dict(),
                 spatial=p.net.spatial.state_dict(),late={k:m.state_dict() for k,m in p.late.items()},
-                **(dict(deep=p.deep.state_dict()) if hasattr(p,"deep") else {}),**more)
+                **{k:getattr(p,k).state_dict() for k in ("deep","sight") if len(getattr(p,k,()))},**more)
 
 
 @torch.no_grad()
@@ -102,17 +112,29 @@ def step(p,g,image,args,rng,share,places,totals):
         spots.append(list(range(len(rects)+1,len(rects)+1+len(some))))
         rects += some
     p.zoom(rects,keep=False,learn=True,again=1)
+    learned = 0
     for (label,box),views in zip(picks,spots):
         rng.shuffle(views)
         views = [0,*views]
         loss,good,choose = p.reward_loss(p.logits(label,views),box,views)
         if not torch.isfinite(loss):
             raise FloatingPointError("Non-finite loss")
-        (loss*share/len(picks)).backward()
+        chance = float((choose*good).sum(-1).mean())
         totals["loss"] += loss.item()
-        totals["reward"] += float((choose*good).sum(-1).mean())
+        totals["reward"] += chance
         totals["n"] += 1
-    p.backward_eyes()
+        # --hard: a click it already lands teaches little. Keep a few so they are not forgotten.
+        if args.hard and chance>args.hard and rng.random()>args.easy:
+            del loss
+            continue
+        (loss*share/(1 if args.hard else len(picks))).backward()
+        learned += 1
+    totals["learned"] = totals.get("learned",0)+learned
+    if learned:                                 # Reading the close-ups again is most of the cost
+        p.backward_eyes()
+    else:
+        p.state,p.again,p.patches = None,[],[]
+    return learned
 
 
 def check(p,sets):
@@ -122,19 +144,22 @@ def check(p,sets):
 
 
 def train(args):
+    if (OUT/args.name/"skip").exists():         # A queued run that is no longer wanted
+        return print("NOT RUN",args.name,flush=True)
     torch.manual_seed(args.seed)
     rows = mix(args.seed+args.fresh,args.screens,args.labels,args.icons)
     folder = OUT/args.name
     folder.mkdir(parents=True,exist_ok=True)
-    p,places = ready(args.init,args.hold,args.deep),Places(args.init)
+    p,places = ready(args.init,args.hold,args.deep,args.sight),Places(args.init)
     for q in [*p.net.model.net.parameters(),*p.new.parameters(),*p.net.probes.parameters(),*p.net.spatial.parameters()]:
         q.requires_grad_(False)
     late = [q for m in p.late.values() for q in m.parameters()]
     for q in late:
         q.requires_grad_(True)
     groups = [dict(params=late,lr=args.lr),dict(params=list(p.eyes.parameters()),lr=args.eye_lr)]
-    if hasattr(p,"deep"):
-        groups.append(dict(params=list(p.deep.parameters()),lr=args.deep_lr))
+    for k,lr in (("deep",args.deep_lr),("sight",args.sight_lr)):
+        if len(getattr(p,k,())):
+            groups.append(dict(params=list(getattr(p,k).parameters()),lr=lr))
     params = [q for g in groups for q in g["params"]]
     opt = torch.optim.AdamW(groups,weight_decay=.01)
     steps = max(1,len(rows)//args.accumulate)
@@ -153,17 +178,20 @@ def train(args):
         print("CHECK",log["checks"][-1],flush=True)
     if args.first:
         test(0)
+    waiting = 0
     for i,(g,image) in enumerate(ahead(rows),1):
-        step(p,g,image,args,rng,1/args.accumulate,places,totals)
+        waiting += step(p,g,image,args,rng,1/(args.batch if args.hard else args.accumulate),places,totals) or 0
         if i%args.accumulate==0:
+            sched.step()                        # By screens read, so the rate still falls to the end
+        if (waiting>=args.batch) if args.hard else i%args.accumulate==0:
+            waiting = 0
             torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
             opt.step()
             opt.zero_grad(set_to_none=True)
-            sched.step()
         if i%25==0 or i==len(rows):
             n = totals["n"]
             print(i,"/",len(rows),"loss %.3f reward %.3f found %.2f"%(totals["loss"]/n,totals["reward"]/n,totals["found"]/n),
-                  "min %.1f"%((time.time()-start)/60),"peak %.1f"%(torch.cuda.max_memory_allocated()/2**30),flush=True)
+                  "learned %d of %d"%(totals.get("learned",0),n),"min %.1f"%((time.time()-start)/60),"peak %.1f"%(torch.cuda.max_memory_allocated()/2**30),flush=True)
             totals = zero()
         if i%100==0 or i==len(rows):
             places.save()
@@ -212,8 +240,13 @@ if __name__=="__main__":
     a.add_argument("--eye-lr",type=float,default=1e-4)
     a.add_argument("--deep",type=int,default=0,help="rank of extra close-up branches on every main projection")
     a.add_argument("--deep-lr",type=float,default=2e-5)
+    a.add_argument("--sight",type=int,default=0,help="rank of close-up branches inside the image encoder")
+    a.add_argument("--sight-lr",type=float,default=3e-5)
     a.add_argument("--hold",type=int,default=24)
     a.add_argument("--seed",type=int,default=23)
+    a.add_argument("--hard",type=float,default=0,help="learn only from clicks whose chance to land is below this")
+    a.add_argument("--easy",type=float,default=.15,help="share of the easy ones to keep")
+    a.add_argument("--batch",type=int,default=4,help="learned questions per update with --hard")
     a.add_argument("--first",action="store_true",help="score the starting point too")
     a.add_argument("--icons",type=float,default=.6,help="icon-shaped share of each screen's targets")
     a.add_argument("--fresh",type=int,default=0,help="another draw of training screens")
