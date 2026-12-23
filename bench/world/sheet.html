@@ -1,0 +1,9 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>Gridwell</title><link rel=stylesheet href=world.css><script src=world.js></script></head><body>
+<header><b>Gridwell</b><span id=t></span></header>
+<main id=m></main>
+<script>
+const L = 'ABCDEFGH'; const val = k => { const c = S.cells[k] ?? ''; const m = /^=SUM\(([A-H])(\d+):([A-H])(\d+)\)$/i.exec(c); if (!m) return c; let s = 0; for (let r = +m[2]; r <= +m[4]; r++) s += +S.cells[m[1].toUpperCase() + r] || 0; return +s.toFixed(2); };
+function put(k, v) { S.cells[k] = v.trim(); save(); for (const i of document.querySelectorAll('td input')) if (i != document.activeElement) i.value = val(i.dataset.k); }
+function draw() { $('#t').textContent = S.title; $('#m').innerHTML = `<p class=muted>Click a cell and type. Enter goes down, Tab goes right. =SUM(D2:D9) adds a range.</p><table style="width:auto"><tr><th>${[...L].map(c => `<th>${c}`).join('')}</tr>${Array.from({length: S.rows}, (_, r) => `<tr><th>${r + 1}${[...L].map(c => `<td style="padding:0"><input style="border-radius:0;width:140px" data-k=${c}${r + 1} aria-label="Cell ${c}${r + 1}" value="${esc(val(c + (r + 1)))}" onfocus="this.value=S.cells['${c}${r + 1}']??'';this.select()" onblur="this.value=val('${c}${r + 1}')" onchange="put('${c}${r + 1}',this.value)" onkeydown="if(event.key=='Enter'){this.blur();document.querySelector('[data-k=${c}${r + 2}]')?.focus()}">`).join('')}</tr>`).join('')}</table>`; }
+boot(draw);
+</script></body></html>

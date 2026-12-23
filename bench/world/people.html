@@ -1,0 +1,7 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>Murmur - followers</title><link rel=stylesheet href=world.css><script src=world.js></script></head><body>
+<header><b>Murmur</b><span>@quietharbor</span></header>
+<main id=m></main>
+<script>
+let n = 14; function draw() { $('#m').innerHTML = `<h1>Followers</h1><p>${S.people.length} followers</p>${S.people.slice(0, n).map(p => `<div class="card row"><span style="width:44px;height:44px;border-radius:50%;background:hsl(${p.hue} 50% 70%)"></span><span><b>${esc(p.name)}</b> ${p.ok ? '<span role=img aria-label="Verified account" style="color:#1a5fb4">✔</span>' : ''}<br><span class=muted>${p.at}</span></span></div>`).join('')}`; }
+addEventListener('scroll', () => { if (n < S.people.length && innerHeight + scrollY > document.body.scrollHeight - 200) { n += 10; const y = scrollY; draw(); scrollTo(0, y); } }); boot(draw);
+</script></body></html>

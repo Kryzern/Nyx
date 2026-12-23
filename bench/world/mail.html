@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>Fernpost Mail</title><link rel=stylesheet href=world.css><script src=world.js></script></head><body>
+<header><b>Fernpost</b><form onsubmit="location.hash=`Search?q=${encodeURIComponent(this.q.value)}`;return false"><input name=q aria-label="Search mail" placeholder="Search mail" size=40> <button>Search</button></form></header>
+<main id=m></main>
+<script>
+const F = ['Inbox', 'Starred', 'Sent', 'Archive', 'Spam', 'Trash']; let sel = new Set();
+function mv(ids, to) { S.mails.forEach(m => { if (ids.includes(m.id)) m.folder = to; }); sel.clear(); save(); draw(); toast(`Moved to ${to}`); }
+function send(o) { S.sent.push(o); S.mails.push({id: 'x' + S.sent.length, from: 'You', addr: 'you@fernpost.test', subject: o.subject, body: o.body, date: 'Now', folder: 'Sent', read: true}); save(); toast('Message sent'); }
+function draw() {
+  const [p, q] = hash(), f = p[0] || 'Inbox';
+  const nav = `<nav><p><button class=go onclick="location.hash='compose'">Compose</button></p>${F.map(x => `<a href="#${x}" class="${x == f ? 'on' : ''}">${x}${x == 'Inbox' ? ` (${S.mails.filter(m => m.folder == 'Inbox' && !m.read).length})` : ''}</a>`).join('')}</nav>`;
+  let h;
+  if (f == 'compose') h = `<h2>New message</h2><form onsubmit="send(Object.fromEntries(new FormData(this)));location.hash='Inbox';return false"><div class=row><label>To <input name=to size=50 required></label></div><div class=row><label>Subject <input name=subject size=50></label></div><textarea name=body aria-label="Message body" rows=10 cols=80></textarea><div class=row><button class=go>Send</button></div></form>`;
+  else if (f == 'm') { const m = S.mails.find(m => m.id == p[1]); if (!m.read) { m.read = true; save(); }
+    h = `<div class=row><a href="#${m.folder}">Back to ${m.folder}</a><button onclick="mv(['${m.id}'],'Archive');location.hash='Inbox'">Archive</button><button onclick="mv(['${m.id}'],'Trash');location.hash='Inbox'">Delete</button>${m.folder == 'Spam' ? `<button onclick="mv(['${m.id}'],'Inbox')">Not spam</button>` : ''}<button onclick="S.mails.find(x=>x.id=='${m.id}').star^=1;save();draw()">${m.star ? 'Remove star' : 'Star'}</button></div><h2>${esc(m.subject)}</h2><p><b>${esc(m.from)}</b> <span class=muted>&lt;${m.addr}&gt; ${m.date}</span></p><div class=card style="white-space:pre-wrap">${esc(m.body)}</div><h3>Reply</h3><form onsubmit="send({to:'${m.addr}',subject:'Re: '+S.mails.find(x=>x.id=='${m.id}').subject,body:this.body.value});this.reset();return false"><textarea name=body aria-label="Reply" rows=6 cols=80></textarea><div class=row><button class=go>Send reply</button></div></form>`; }
+  else { const w = (q.get('q') || '').toLowerCase(); const r = S.mails.filter(m => f == 'Search' ? (m.from + m.subject + m.body).toLowerCase().includes(w) && !['Trash', 'Spam'].includes(m.folder) : f == 'Starred' ? m.star : m.folder == f);
+    h = `<h2>${f == 'Search' ? 'Results for ' + esc(w) : f}</h2><div class=row><button onclick="sel=new Set(${esc(JSON.stringify(r.map(m => m.id)))});draw()">Select all</button><button onclick="mv([...sel],'Archive')">Archive</button><button onclick="mv([...sel],'Trash')">Delete</button>${f == 'Spam' ? `<button onclick="mv([...sel],'Inbox')">Not spam</button><button onclick="$('#d').showModal()">Empty spam</button><dialog id=d><p>Delete all ${r.length} messages in Spam forever?</p><button onclick="$('#d').close()">Cancel</button> <button class=go onclick="S.mails=S.mails.filter(m=>m.folder!='Spam');S.emptied=true;save();draw()">Delete forever</button></dialog>` : ''}</div><table>${r.map(m => `<tr style="${m.read ? '' : 'font-weight:600'}"><td width=30><input type=checkbox aria-label="Select ${esc(m.subject)}" ${sel.has(m.id) ? 'checked' : ''} onchange="this.checked?sel.add('${m.id}'):sel.delete('${m.id}')"><td width=200>${esc(m.from)}<td><a href="#m/${m.id}">${esc(m.subject)}</a><td width=90 class=muted>${m.date}</tr>`).join('')}</table>${r.length ? '' : '<p>Nothing here.</p>'}`; }
+  $('#m').innerHTML = `<div class=side>${nav}<section>${h}</section></div>`;
+}
+addEventListener('hashchange', () => sel.clear()); boot(draw);
+</script></body></html>

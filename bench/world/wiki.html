@@ -1,0 +1,7 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>Fieldbook</title><link rel=stylesheet href=world.css><script src=world.js></script></head><body>
+<header><b><a href="#">Fieldbook</a></b><form onsubmit="location.hash=`s?q=${encodeURIComponent(this.q.value)}`;return false"><input name=q aria-label="Search Fieldbook" placeholder="Search Fieldbook" size=40> <button>Search</button></form></header>
+<main id=m></main>
+<script>
+function draw() { const [p, q] = hash(); if (p[0] == 'a') { const a = S.articles.find(a => a.id == p[1]); document.title = a.title + ' - Fieldbook'; return $('#m').innerHTML = `<h1>${esc(a.title)}</h1>${a.html}`; } document.title = 'Fieldbook'; const w = (q.get('q') || '').toLowerCase(); $('#m').innerHTML = `<h1>${w ? 'Results' : 'Articles'}</h1>${S.articles.filter(a => (a.title + a.html).toLowerCase().includes(w)).map(a => `<p><a href="#a/${a.id}">${esc(a.title)}</a></p>`).join('') || '<p>No articles found.</p>'}`; }
+boot(draw);
+</script></body></html>

@@ -1,0 +1,10 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>Plank Issues</title><link rel=stylesheet href=world.css><script src=world.js></script></head><body>
+<header><b><a href="#">Plank</a></b><span>heliograph / firmware</span></header>
+<main id=m></main>
+<script>
+let tab = 'open';
+function draw() { const [p] = hash();
+  if (p[0] == 'i') { const x = S.issues.find(x => x.id == p[1]), u = c => `const x=S.issues.find(x=>x.id==${x.id});${c};save();draw()`; return $('#m').innerHTML = `<a href="#">All issues</a><h1>${esc(x.title)} #${x.id}</h1><p>${x.open ? 'Open' : 'Closed'}, opened ${x.date} by ${x.by}</p><div class=card style="white-space:pre-wrap">${esc(x.body)}</div>${x.comments.map(c => `<div class=card><b>${esc(c.by)}</b><br>${esc(c.text)}</div>`).join('')}<div class=row><label>Label <select onchange="${esc(u('x.label=this.value'))}">${['none', 'bug', 'feature', 'question', 'duplicate'].map(l => `<option ${l == x.label ? 'selected' : ''}>${l}`).join('')}</select></label><label>Assignee <select onchange="${esc(u('x.who=this.value'))}">${['nobody', 'Amara', 'Bruno', 'Chen', 'Dilnoza'].map(l => `<option ${l == x.who ? 'selected' : ''}>${l}`).join('')}</select></label></div><textarea id=t aria-label="Add a comment" rows=4 cols=80></textarea><div class=row><button onclick="const x=S.issues.find(x=>x.id==${x.id}),t=$('#t').value.trim();if(t){x.comments.push({by:'You',text:t});save();draw()}">Comment</button><button onclick="${esc(u('x.open=!x.open'))}">${x.open ? 'Close issue' : 'Reopen issue'}</button></div>`; }
+  const r = S.issues.filter(x => x.open == (tab == 'open')); $('#m').innerHTML = `<h1>Issues</h1><div class=row><button onclick="tab='open';draw()">Open (${S.issues.filter(x => x.open).length})</button><button onclick="tab='closed';draw()">Closed (${S.issues.filter(x => !x.open).length})</button></div><table><tr><th>Issue<th>Label<th>Assignee<th>Opened</tr>${r.map(x => `<tr><td><a href="#i/${x.id}">${esc(x.title)}</a> <span class=muted>#${x.id}</span><td>${x.label}<td>${x.who}<td>${x.date}</tr>`).join('')}</table>`; }
+boot(draw);
+</script></body></html>

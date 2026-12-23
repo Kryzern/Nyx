@@ -1,0 +1,8 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>Harbor Settings</title><link rel=stylesheet href=world.css><script src=world.js></script></head><body>
+<header><b>Harbor account settings</b></header>
+<main id=m></main>
+<script>
+let cur = 0, w = null;
+function draw() { w = JSON.parse(JSON.stringify(S.sections[cur])); $('#m').innerHTML = `<div class=side><nav>${S.sections.map((s, i) => `<a href="javascript:cur=${i};draw()" class="${i == cur ? 'on' : ''}">${s.name}</a>`).join('')}</nav><section><h1>${w.name}</h1>${w.items.map((x, i) => `<div class="card row" style="justify-content:space-between"><span>${x.label}<br><span class=muted>${x.help || ''}</span></span>${x.type == 'toggle' ? `<button role=switch aria-checked=${x.value} aria-label="${x.label}" onclick="w.items[${i}].value=!w.items[${i}].value;this.setAttribute('aria-checked',w.items[${i}].value);this.innerHTML=w.items[${i}].value?'On':'Off'">${x.value ? 'On' : 'Off'}</button>` : `<select aria-label="${x.label}" onchange="w.items[${i}].value=this.value">${x.options.map(o => `<option ${o == x.value ? 'selected' : ''}>${o}`).join('')}</select>`}</div>`).join('')}<button class=go onclick="S.sections[cur]=w;save();draw();toast('Changes saved')">Save changes</button></section></div>`; }
+boot(draw);
+</script></body></html>

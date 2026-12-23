@@ -1,0 +1,13 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>Skylark Flights</title><link rel=stylesheet href=world.css><script src=world.js></script></head><body>
+<header><b><a href="#">Skylark</a></b></header>
+<main id=m></main>
+<script>
+let f = {from: 'Lisbon', to: 'Berlin', date: '2027-02-03', stops: false, so: 'dep'};
+const dn = d => ({'2027-02-03': 'Wed 3 Feb', '2027-02-04': 'Thu 4 Feb', '2027-02-05': 'Fri 5 Feb', '2027-02-06': 'Sat 6 Feb'}[d]);
+function draw() { const [p] = hash(), o = (k, l, v) => `<label>${l} <select onchange="f.${k}=this.value">${v.map(x => `<option value="${x}" ${x == f[k] ? 'selected' : ''}>${dn(x) || x}`).join('')}</select></label>`;
+  if (p[0] == 'b') { const x = S.flights.find(x => x.id == p[1]); return $('#m').innerHTML = `<h1>Book ${x.id}</h1><p>${x.from} to ${x.to}, ${dn(x.date)} ${x.dep} - ${x.arr}, ${money(x.price)}</p><form onsubmit="S.booking={id:'${x.id}',...Object.fromEntries(new FormData(this))};save();location.hash='ok';return false"><div class=row><label>Passenger name <input name=name required size=36></label></div><div class=row><label>Seat <select name=seat><option>No preference<option>Window<option>Aisle</select></label><label>Bags <select name=bags><option>0<option>1<option>2</select></label></div><div class=row><label><input type=checkbox name=insurance checked> Add travel insurance ($19)</label></div><button class=go>Confirm booking</button></form>`; }
+  if (p[0] == 'ok') return $('#m').innerHTML = `<h1>Booked</h1><p>Your confirmation is on its way.</p>`;
+  let r = p[0] == 'r' ? S.flights.filter(x => x.from == f.from && x.to == f.to && x.date == f.date && (!f.stops || !x.stops)).sort((a, b) => f.so == 'price' ? a.price - b.price : a.dep < b.dep ? -1 : 1) : [];
+  $('#m').innerHTML = `<h1>Find a flight</h1><div class=row>${o('from', 'From', ['Lisbon', 'Porto', 'Madrid'])}${o('to', 'To', ['Berlin', 'Paris', 'Vienna'])}${o('date', 'Date', ['2027-02-03', '2027-02-04', '2027-02-05', '2027-02-06'])}<button class=go onclick="location.hash=='#r'?draw():location.hash='r'">Search flights</button></div>${p[0] == 'r' ? `<div class=row><label><input type=checkbox ${f.stops ? 'checked' : ''} onchange="f.stops=this.checked;draw()"> Direct only</label><label>Sort by <select onchange="f.so=this.value;draw()"><option value=dep>Departure time<option value=price ${f.so == 'price' ? 'selected' : ''}>Price</select></label>${r.length} flights</div><table><tr><th>Flight<th>Departs<th>Arrives<th>Stops<th>Price<th></tr>${r.map(x => `<tr><td>${x.id}<td>${x.dep}<td>${x.arr}<td>${x.stops ? x.stops + ' stop' : 'Direct'}<td>${money(x.price)}<td><a href="#b/${x.id}"><button aria-label="Select ${x.id}">Select</button></a></tr>`).join('')}</table>` : ''}`; }
+boot(draw);
+</script></body></html>
