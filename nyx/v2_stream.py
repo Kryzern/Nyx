@@ -6623,8 +6623,11 @@ class StreamAgent:
                 el = found.GetElement(i)
                 if (el.CurrentName or "").strip().casefold() != want:
                     continue
-                if el.GetCurrentPropertyValue(30043) and not el.GetCurrentPropertyValue(30046):
-                    return True                                   # writable Value
+                if (el.GetCurrentPropertyValue(30043) and not el.GetCurrentPropertyValue(30046)
+                        and (el.GetCurrentPropertyValue(30040) or os.environ.get("SLIP_CMB_TEXT", "1") == "0")):
+                    # Writable, and it holds text. Chrome calls a plain <select> writable as well (12-23
+                    # resume-apply: the next field's click landed on the open list and chose "2-3").
+                    return True
                 if el.FindFirst(4, auto.CreatePropertyCondition(30003, 50004)):
                     return True                                   # holds an Edit
             return False
