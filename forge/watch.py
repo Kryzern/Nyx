@@ -51,7 +51,8 @@ def state():
     status = "finished" if re.search(r"^DONE",text,re.M) else "stopped with an error" if re.search(r"^\w*Error",text,re.M) \
         else "quiet" if quiet>900 else "training"
     return dict(name=path.stem,done=done,total=total,left=left,status=status,gpu=heat(),best=BEST[log["checks"][-1]["n"] if log.get("checks") else 784],
-                exams=log.get("exams",[]),checks=[dict(screen=c["screen"],hits=c["hits"],n=c["n"]) for c in log.get("checks",[])])
+                exams=log.get("exams") or [dict(screen=q["screen"],n=sum(q[k]["n"] for k in ("small","big")),right=sum(q[k]["first"] for k in ("small","big")),
+                      chance=sum(q[k]["first"] for k in ("small","big"))/sum(q[k]["n"] for k in ("small","big"))) for q in log.get("scans",[])],checks=[dict(screen=c["screen"],hits=c["hits"],n=c["n"]) for c in log.get("checks",[])])
 
 
 PAGE = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
