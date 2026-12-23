@@ -24,7 +24,13 @@ def _press(root: int, vk: int) -> None:
 def _auto():
     import comtypes.client
     lib = comtypes.client.GetModule("UIAutomationCore.dll")
-    return lib, comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+    try:
+        return lib, comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+    except OSError as exc:
+        if exc.winerror != -2147221008:                      # a worker thread where COM was never started
+            raise
+        comtypes.CoInitialize()
+        return lib, comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
 
 
 def _norm(s: str) -> str:
@@ -46,13 +52,19 @@ def select_option(root: int, combo: str, option: str, timeout: float = 2.0) -> t
     lib, auto = _auto()
     want_c, want_o = _norm(combo), _norm(option)
     cond = auto.CreatePropertyCondition(30003, 50003)            # ComboBox
-    found = auto.ElementFromHandle(root).FindAll(4, cond)
     box = None
-    for i in range(found.Length):
-        el = found.GetElement(i)
-        if _norm(el.CurrentName) == want_c:
-            box = el
+    for _ in range(6):
+        # A page just opened reports its controls a moment late (12-23 web-form: no dropdown found,
+        # the choice was typed blind and lost).
+        found = auto.ElementFromHandle(root).FindAll(4, cond)
+        for i in range(found.Length):
+            el = found.GetElement(i)
+            if _norm(el.CurrentName) == want_c:
+                box = el
+                break
+        if box is not None or found.Length:
             break
+        time.sleep(0.15)
     if box is None:
         for i in range(found.Length):
             el = found.GetElement(i)

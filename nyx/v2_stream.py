@@ -5099,11 +5099,9 @@ class StreamAgent:
                         j += 1
                     said = (acts[j].text or "").strip() if names and j < len(acts) and acts[j].op == "type" else ""
                     if said and not (a.op == "click" and j == i + 1):   # click then type is handled below
-                        try:
-                            owner = await asyncio.to_thread(_pick.combo_with_option, self.root, said)
-                        except Exception:
-                            owner = None
-                        if owner and _pick._norm(owner) == _pick._norm(names):
+                        # Chrome lists a dropdown's options only while it is open, so asking which list
+                        # holds this one mostly said none: select_option opens it and looks.
+                        if not await asyncio.to_thread(self._cmb_editable, names):
                             combo, option, used = names, said, j + 1 - i
                 if combo:
                     pass
@@ -5116,11 +5114,7 @@ class StreamAgent:
                         # 12-19 web-form: click the dropdown, type 'United Kingdom', click the
                         # checkbox: typing only highlighted the option and the click closed the
                         # list without it. Typed text that names one of THIS list's options is a pick.
-                        try:
-                            owner = await asyncio.to_thread(_pick.combo_with_option, self.root, nxt.text.strip())
-                        except Exception:
-                            owner = None
-                        if owner and _pick._norm(owner) == _pick._norm(lab[4:]):
+                        if not await asyncio.to_thread(self._cmb_editable, lab[4:]):
                             combo, option, used = lab[4:], nxt.text.strip(), 2
                 elif a.op == "click" and lab.lower().startswith("item:") and getattr(self, "_open_cmb", None):
                     combo, option = self._open_cmb, lab[5:]
@@ -6614,9 +6608,8 @@ class StreamAgent:
     def _cmb_editable(self, name: str) -> bool:
         """Is the combo box with this name one you type into (a search box), not a pick list?"""
         try:
-            import comtypes.client
-            lib = comtypes.client.GetModule("UIAutomationCore.dll")
-            auto = comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+            import pick
+            lib, auto = pick._auto()
             want = name.strip().casefold()
             found = auto.ElementFromHandle(self.root).FindAll(4, auto.CreatePropertyCondition(30003, 50003))
             for i in range(min(found.Length, 60)):
