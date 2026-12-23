@@ -33,8 +33,8 @@ class Watch:
 
 
 @torch.no_grad()
-def ask(p,w,label,box,k=3):
-    """As `click`, but answers for every close-up."""
+def ask(p,w,label,box=None,k=3,chooser=None):
+    """As `click`, but answers for every close-up. With a chooser it returns the click itself."""
     p.forget()
     size,tiles = p.rects[0][2:],list(range(len(p.rects)))
     out = p.logits(label)
@@ -46,12 +46,13 @@ def ask(p,w,label,box,k=3):
     logits,offset,seen = p.logits(label,views)
     prob,(h,wide) = logits.softmax(-1),GRID
     cell = prob.mean(0).argmax(-1)
-    rows,lands,vectors = [],[],[]
+    rows,lands,vectors,points = [],[],[],[]
     for v in range(len(views)):
         c = int(cell[v])
         d = (prob[:,v,c,None]*offset[:,v,c]).sum(0)/prob[:,v,c].sum().clamp_min(1e-8)
         xy = p.to_screen(views[v],((c%wide+float(d[0]))/wide,(c//wide+float(d[1]))/h))
-        lands.append(bool(box[0]<=xy[0]<=box[2] and box[1]<=xy[1]<=box[3]))
+        points.append(xy)
+        lands.append(box is not None and bool(box[0]<=xy[0]<=box[2] and box[1]<=xy[1]<=box[3]))
         at = places[v-1] if v else first
         q = prob[:,v]
         rows.append([float(seen[v]),float(q[:,c].mean().clamp_min(1e-6).log()),float(q[:,c].min().clamp_min(1e-6).log()),
@@ -59,8 +60,46 @@ def ask(p,w,label,box,k=3):
                      float(torch.tensor(at[1]).clamp_min(1e-9).log()),float(tile[at[2]].clamp_min(1e-9).log()),
                      ((xy[0]-at[0][0])*size[0]/336),((xy[1]-at[0][1])*size[1]/192),float(v==1)])
         vectors.append(torch.stack((w.near[v],w.cells[v,c])))
-    p.forget()
-    return torch.tensor(rows),torch.tensor(lands),torch.stack(vectors).half().cpu()
+    rows,vectors = torch.tensor(rows),torch.stack(vectors).half()
+    if chooser is None:
+        p.forget()
+        return rows,torch.tensor(lands),vectors.cpu()
+    choice = rows[1:,0]
+    if len(rows)==4:                            # It learned on three places; with fewer the present choice stands
+        choice = chooser(rows[None].cuda(),vectors[None].float())[0].cpu()
+    v = 1+int(choice.argmax())
+    return dict(xy=points[v],first=first[0],score=first[1],zoomed=True,places=[q[0] for q in places],pick=v-1,
+                trust=float(choice.softmax(-1)[v-1]))
+
+
+def attach(p,name,use):
+    """Give the pointer the average of the choosers trained from different seeds."""
+    group = []
+    for f in sorted(ROOT.glob(f"{name}-{use}-[0-9].pt")):
+        ck = torch.load(f,map_location="cuda",weights_only=True)
+        m = Chooser(ck["state"]["mean"],ck["state"]["std"],use=tuple(ck["use"])).cuda().eval()
+        m.load_state_dict(ck["state"])
+        group.append(m)
+    if not group:
+        raise ValueError("No trained chooser")
+    w = Watch(p)
+    p.click = lambda label,k=3,sure=None:ask(p,w,label,k=k,chooser=lambda *a:sum(m(*a) for m in group)/len(group))
+    print("CHOOSER",name,use,"of",len(group),flush=True)
+    return p
+
+
+def bench(args):
+    """The whole click with the chooser on all 784 practice clicks. Pro only with --pro, after a practice win."""
+    from phase11_train import OUT, atomic, check, pro, ready
+    from phase9_train import score
+    p = attach(ready(args.init),args.name,args.use)
+    if not args.pro:
+        print("CHECK",args.name,args.use,check(p,checks()),flush=True)
+        return
+    report,trace = score(p,((r["image"],lambda im=im:im,r["label"],r["box"]) for im,r in pro(5)))
+    (OUT/f"pick-{args.name}").mkdir(parents=True,exist_ok=True)
+    atomic(OUT/f"pick-{args.name}"/"pro-every5.json",dict(report=report,trace=trace))
+    print("BENCH",args.name,args.use,report,flush=True)
 
 
 def harvest(args):
@@ -144,7 +183,7 @@ def fit(args):
     print("%-26s"%"now",base)
     print("%-26s"%"perfect choice",top)
     for use in (("numbers",),("numbers","word"),("numbers","cell"),("numbers","word","cell")):
-        total = {k:[] for k in base}
+        total,mean = {k:[] for k in base},{k:0 for k in base}
         for seed in range(args.repeats):
             torch.manual_seed(seed)
             m = Chooser(rows[tr].mean((0,1)),rows[tr].std((0,1)).clamp_min(1e-3),use=use).to(dev)
@@ -165,13 +204,18 @@ def fit(args):
                             {k:v.detach().clone() for k,v in m.state_dict().items()}
             for k,v in best[1].items():
                 total[k].append(v)
+            m.load_state_dict(best[2])
+            with torch.no_grad():
+                for k,i in {**sets,"held":dev_i}.items():
+                    mean[k] = mean[k]+m(rows[i],vectors[i])
             torch.save(dict(use=use,seed=seed,state=best[2]),ROOT/f"{args.name}-{'-'.join(use)}-{seed}.pt")
-        print("%-26s"%"+".join(use),{k:v for k,v in total.items() if k!="train"},flush=True)
+        print("%-26s"%"+".join(use),{k:v for k,v in total.items() if k!="train"},
+              "TOGETHER",{k:right(mean[k],i) for k,i in {**sets,"held":dev_i}.items() if k!="train"},flush=True)
 
 
 if __name__=="__main__":
     a = argparse.ArgumentParser()
-    a.add_argument("mode",choices=("harvest","fit"))
+    a.add_argument("mode",choices=("harvest","fit","bench"))
     a.add_argument("name")
     a.add_argument("--init",default="D:/nyx_data/phase12/keep/own3-219.pt")
     a.add_argument("--screens",type=int,default=1200)
@@ -182,6 +226,8 @@ if __name__=="__main__":
     a.add_argument("--epochs",type=int,default=20)
     a.add_argument("--lr",type=float,default=3e-4)
     a.add_argument("--cpu",action="store_true")
+    a.add_argument("--use",default="numbers")
+    a.add_argument("--pro",action="store_true")
     torch.set_num_threads(4)
     options = a.parse_args()
-    dict(harvest=harvest,fit=fit)[options.mode](options)
+    dict(harvest=harvest,fit=fit,bench=bench)[options.mode](options)
