@@ -64,7 +64,7 @@ class Memory(unittest.TestCase):
         s = Session("start a new game and get to it")
         asyncio.run(s.send_realtime_input(text="rules\nVisible controls: Btn:A\nThis request follows earlier ones (last 5 s ago):\n- asked "
                                                "'get to a tile of 128'\nText cursor now: none"))
-        self.assertIn("tile of 128", s.prompt()[1]["content"])
+        self.assertIn("tile of 128", s.prompt()[-1]["content"])
 
     def test_controls_and_pages(self):
         s = Session("order it")
@@ -76,7 +76,7 @@ class Memory(unittest.TestCase):
             "screen_text_now": ['Address and search bar = "mail"', "Send to Porto"], "text_changed": {"appeared": ["Added"]}}}]))
         self.assertEqual(s.controls, ["Link:Cart (1)", "Btn:A"])
         s.result("act", {"screen_text_now": ['Address and search bar = "shop"', "Welcome"]})
-        text = s.prompt()[1]["content"]
+        text = s.prompt()[-1]["content"]
         self.assertIn("[mail] Send to Porto", text)
         self.assertIn("click Btn:A -> worked, now: Link:Cart (1); Added", text)
         self.assertIn("Welcome", text)

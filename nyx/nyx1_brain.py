@@ -415,7 +415,7 @@ class Session:
             thought = re.split(r"<tool_call>|<function=|\{", text, maxsplit=1)[0].strip()
             self.log(f"[nyx-1 brain] {took} ms | {(thought if got else text)[:300]!r}")
             if (run := runlog.current()) is not None:
-                run.event("nyx1", ms=took, wrote=text[:2000], read=self.prompt()[1]["content"][:20000])
+                run.event("nyx1", ms=took, wrote=text[:2000], read=self.prompt()[-1]["content"][:20000])
             if got is None:
                 self.misses += 1
                 if self.misses < 3:
