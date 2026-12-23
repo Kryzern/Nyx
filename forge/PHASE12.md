@@ -67,6 +67,27 @@ share an important word. `own3` gets 191 (56.7%), so 519 of 784 together is the 
 
 `phase12_large.py` builds the training side: 1,050 desktops, 595 icon screens and 853 MolmoPoint pages drawn at up to 5K.
 
+### What was tried on large screens
+
+| | Small /447 | Big /337 | Together /784 |
+|---|---:|---:|---:|
+| `own3` | 328 | 191 | **519** |
+| `big1`: close-ups only, stopped at 800 of 1,600 screens | 317 | 193 | 510 |
+| `scan1`: first look only, 1,200 screens | 316 | 194 | 510 |
+
+Neither beat the mark, so neither was scored on Pro.
+
+- `scan1` puts the target in its three places more often on big screens (92.9% against 89.0%; on every third screen
+  94, 95, 98, 98, 101 of 107 from start to finish) but hand-drawn icons fell to 41 of 87.
+- Five close-ups instead of three: `own3` gets 199 of 337 instead of 191, at 1,185 ms a click instead of 754.
+- Handed a crop on the target, Holo gets 255 of 324 on the Pro slice and Nyx 249 at 2x; 224 and 181 at native scale.
+  Nyx's second look only ever trained on 2x crops.
+- `big1` ran out of memory twice. Doubled pages reached 10,240 x 5,760. Nothing over 15 megapixels is trained on now,
+  and `_merge` frees each part as it joins it.
+
+`phase12_both.py` trains both looks together, with the close-ups practising on what the learning scan proposes.
+`both1` is 6,000 screens, checked every 1,500.
+
 ## Tools
 
 - `watch.py`: live page at http://127.0.0.1:8797. `--exam N` in `phase11_train.py` feeds it a fixed test of 152 practice
