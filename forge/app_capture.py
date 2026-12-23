@@ -23,28 +23,23 @@ def visual_studio(work):
     """A separate instance with its own settings, on a throwaway project."""
     (work/"sample.cpp").write_text("#include <iostream>\n\nint main()\n{\n    int total = 0;\n    for (int i = 0; i < 10; ++i)\n"
                                    "        total += i;\n    std::cout << total << std::endl;\n    return 0;\n}\n")
-    return [str(VS),"/RootSuffix","NyxCapture","/NoSplash",str(work/"sample.cpp")]
+    return [str(VS),"/RootSuffix","NyxCapture","/NoSplash",str(work/"sample.cpp")],None
 
 
-def studio_toolbars(pid):
-    """Its automation object can show any of its toolbars without a click."""
+def studio(pid):
+    """The automation object of exactly the instance this script started."""
     import pythoncom
     import win32com.client
     table = pythoncom.GetRunningObjectTable()
     for name in table:
         text = name.GetDisplayName(pythoncom.CreateBindCtx(0),None)
         if text.startswith("!VisualStudio.DTE") and text.endswith(f":{pid}"):
-            dte = win32com.client.Dispatch(table.GetObject(name).QueryInterface(pythoncom.IID_IDispatch))
-            try:                                # This instance's own setting: draw in software, not on the GPU
-                look = dte.Properties("Environment","General")
-                print("LOOK",{x.Name:x.Value for x in look if "xperience" in x.Name or "ccel" in x.Name},flush=True)
-                look.Item("AutoAdjustExperience").Value = False
-                look.Item("RichClientExperienceOptions").Value = 0
-                print("LOOK",{x.Name:x.Value for x in look if "xperience" in x.Name or "ccel" in x.Name},flush=True)
-            except Exception as e:
-                print("LOOK",repr(e)[:200],flush=True)
-            bars = [b for b in dte.CommandBars if b.Type==0 and b.Name not in ("Standard",)]
-            return bars
+            return win32com.client.Dispatch(table.GetObject(name).QueryInterface(pythoncom.IID_IDispatch))
+
+
+def studio_toolbars(pid):
+    """It can show any of its toolbars without a click."""
+    return [b for b in studio(pid).CommandBars if b.Type==0 and b.Name!="Standard"]
 
 
 def shuffle_studio(pid,rng,state):
@@ -63,7 +58,19 @@ def shuffle_studio(pid,rng,state):
     return shown
 
 
-APPS = dict(vs=(visual_studio,shuffle_studio))
+def obs(work):
+    """A portable copy: its own empty profile, never the installed one with real scenes and stream keys."""
+    home = OUT/"_obs"
+    if not (home/"portable_mode.txt").exists():
+        raise FileNotFoundError("Copy OBS here first and add portable_mode.txt")
+    return [str(home/"bin/64bit/obs64.exe"),"--portable","--multi","--disable-updater","--disable-missing-files-check"],home/"bin/64bit"
+
+
+def bambu(work):
+    return ["C:/Program Files/Bambu Studio/bambu-studio.exe","--datadir",str(work)],None
+
+
+APPS = dict(vs=(visual_studio,shuffle_studio),obs=(obs,None),bambu=(bambu,None))
 
 
 def gpu_free():
@@ -227,6 +234,43 @@ def save(folder,eyes,hwnd,n,wait=6):
     return True
 
 
+def restarts(app,shots,folder):
+    """Visual Studio paints fully only once per start here: one picture, then pick the next toolbars and size, and close."""
+    import random
+    import tempfile
+    import win32gui
+    launch,shuffle = APPS[app]
+    eyes,rng = Eyes(),random.Random(int(time.time()))
+    first = len(list(folder.glob("*.png")))
+    for n in range(first,first+shots):
+        if gpu_free()<FREE_MB:
+            return print("STOP the GPU is too full",flush=True)
+        work,start = Path(tempfile.mkdtemp(prefix="nyx_capture_")),time.time()
+        cmd,_ = launch(work)
+        proc = subprocess.Popen(cmd,cwd=work)
+        try:
+            main = None
+            while time.time()-start<40 and not main:
+                time.sleep(1)
+                main = next((h for h,title,_ in windows() if title.startswith("sample.cpp")),None)
+            if not main:
+                print("NO WINDOW",[w[1] for w in windows()],flush=True)
+                continue
+            time.sleep(3)
+            save(folder,eyes,main,n,wait=8)
+            shown = shuffle(proc.pid,rng,{})
+            size = rng.choice(((1280,720),(1440,900),(1600,900),(1920,1080),(1920,1200),(2560,1440)))
+            placed = win32gui.GetWindowPlacement(main)
+            win32gui.SetWindowPlacement(main,(placed[0],1,placed[2],placed[3],(40,40,40+size[0],40+size[1])))
+            print("NEXT",size,shown,"took %.0fs"%(time.time()-start),flush=True)
+            studio(proc.pid).Quit()             # A normal close remembers the layout
+            proc.wait(20)
+        except Exception as e:
+            print("SESSION",repr(e)[:200],flush=True)
+        finally:
+            subprocess.run(["taskkill","/PID",str(proc.pid),"/T","/F"],capture_output=True)
+
+
 def inside(app):
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     import tempfile
@@ -239,11 +283,13 @@ def inside(app):
     print("GPU free MB",gpu_free(),flush=True)
     if gpu_free()<FREE_MB:
         return print("STOP the GPU is too full",flush=True)
+    if app=="vs":
+        return restarts(app,int(sys.argv[4]) if len(sys.argv)>4 else 3,folder)
     work = Path(tempfile.mkdtemp(prefix="nyx_capture_"))
     launch,shuffle = APPS[app]
-    cmd = launch(work)
+    cmd,place = launch(work)
     job = ctypes.WinDLL("kernel32",use_last_error=True)
-    proc = subprocess.Popen(cmd,cwd=work)                          # Inherits the private desktop
+    proc = subprocess.Popen(cmd,cwd=place or work)                          # Inherits the private desktop
     try:
         eyes,start,limit = Eyes(),time.time(),float(sys.argv[3]) if len(sys.argv)>3 else 70
         seen = None
@@ -276,7 +322,8 @@ def inside(app):
             if app!="vs":                       # Its surface goes white after a resize on a private desktop
                 win32gui.ShowWindow(h,win32con.SW_SHOWNOACTIVATE)
                 win32gui.SetWindowPos(h,0,0,0,*size,win32con.SWP_NOZORDER|win32con.SWP_NOACTIVATE)
-            print("SHOWN",shuffle(proc.pid,rng,state),flush=True)
+            if shuffle:
+                print("SHOWN",shuffle(proc.pid,rng,state),flush=True)
             time.sleep(1.2)
             save(folder,eyes,h,n)
     finally:
