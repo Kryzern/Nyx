@@ -156,6 +156,9 @@ const walk=root=>{for(const e of root.querySelectorAll('*')){if(e.shadowRoot)wal
  out.push([q.x,q.y,q.right,q.bottom,names.find(n=>n&&want.test(n.trim())).trim().slice(0,60)]);}};
 walk(document);return JSON.stringify(out);})()"""
 NAMES = FIND%json.dumps(".")
+ROLES = {"button","link","menuitem","menuitemcheckbox","menuitemradio","tab","checkbox","radio","switch","textbox","searchbox",
+         "combobox","option","treeitem","slider","spinbutton","listitem","image","generic","LabelText","ToggleButton","PopUpButton",
+         "DisclosureTriangle","gridcell","cell","application","group","Canvas"}
 
 
 class Page:
@@ -180,6 +183,35 @@ class Page:
     def find(self,pattern):
         r = self.do("Runtime.evaluate",expression=pattern if pattern is NAMES else FIND%json.dumps(pattern),returnByValue=True)
         return json.loads(r["result"].get("value") or "[]")
+
+    def many(self,calls):
+        """Several commands at once, answers in order."""
+        first = self.k+1
+        for method,params in calls:
+            self.k += 1
+            self.ws.send(json.dumps(dict(id=self.k,method=method,params=params)))
+        got = {}
+        while len(got)<len(calls):
+            r = json.loads(self.ws.recv(timeout=12))
+            if r.get("id",0)>=first:
+                got[r["id"]] = r.get("result",{})
+        return [got[first+i] for i in range(len(calls))]
+
+    def tree(self):
+        """What the accessibility tree says is on screen: [name, role, box], as a screen reader would get it."""
+        nodes = self.do("Accessibility.getFullAXTree").get("nodes",[])
+        want = [(n["name"]["value"].strip(),n["role"]["value"],n["backendDOMNodeId"]) for n in nodes
+                if not n.get("ignored") and n.get("backendDOMNodeId") and n.get("name",{}).get("value","").strip()
+                and n.get("role",{}).get("value") in ROLES]
+        out,(w,h) = [],self.size
+        for (name,role,_),box in zip(want,self.many([("DOM.getBoxModel",dict(backendNodeId=i)) for *_,i in want])):
+            q = box.get("model",{}).get("border")
+            if not q:
+                continue
+            b = [min(q[::2]),min(q[1::2]),max(q[::2]),max(q[1::2])]
+            if b[2]-b[0]>=5 and b[3]-b[1]>=5 and 0<=(b[0]+b[2])/2<w and 0<=(b[1]+b[3])/2<h:
+                out.append([name[:80],role,[round(v,1) for v in b]])
+        return out
 
     def png(self):
         return base64.b64decode(self.do("Page.captureScreenshot",format="png")["data"])
@@ -220,16 +252,36 @@ def settled(page,least=.7,most=4):
     return last
 
 
+class Recorder:
+    """Saves each step's picture and accessibility tree while the right controls click themselves."""
+    tries = 1
+
+    def __init__(self,folder):
+        self.folder,self.rows = folder,[]
+
+    def where(self,png,words,tried):
+        t = time.perf_counter()
+        names = self.page.tree()
+        f = f"{len(self.rows)}.png"
+        (self.folder/f).write_bytes(png)
+        self.rows.append(dict(say=words,shot=f,tree=names,ms=round((time.perf_counter()-t)*1000)))
+        (self.folder/"trees.json").write_text(json.dumps(self.rows))
+        return None,self.rows[-1]["ms"]
+
+
 class Nyx:
     """nyx-1 as the test sees it: PNG and words in, pixels out."""
-    def __init__(self,init,tries):
+    def __init__(self,init,tries,names=0.):
         sys.path.insert(0,str(ROOT/"forge"))
         import torch
         from PIL import Image
         torch.cuda.set_per_process_memory_fraction(.9)
         self.open = lambda png:Image.open(io.BytesIO(png)).convert("RGB")
-        self.tries,self.sync = tries,torch.cuda.synchronize
-        if tries>1:
+        self.tries,self.sync,self.names,self.how = tries,torch.cuda.synchronize,names,"eyes"
+        if names:
+            from nyx1_judge import Named
+            self.m = Named(init)
+        elif tries>1:
             from nyx1_judge import Checked
             self.m = Checked(init)
         else:
@@ -239,7 +291,13 @@ class Nyx:
 
     def where(self,png,words,tried):
         image,t = self.open(png),time.perf_counter()
-        if self.tries>1:
+        if self.names:                                      # The accessibility tree first, its eyes when no name fits
+            chosen,sure = self.m.by_name(self.page.tree(),image.size,words)
+            self.how = "eyes"
+            if chosen and sure>=self.names:
+                self.how,b = "name: "+chosen[0],chosen[2]
+                return [(b[0]+b[2])/2,(b[1]+b[3])/2],round((time.perf_counter()-t)*1000)
+        if self.tries>1 or self.names:
             xy = self.m.spots(image,words,tried)[0]
         else:
             self.m.look(image)
@@ -286,7 +344,7 @@ def play(name,page,point,folder,wait,before=()):
                 at,ms = point.where(shot,s[1],tried) if point else (None,0)
                 inside = lambda q,some:any(b[0]<=q[0]<=b[2] and b[1]<=q[1]<=b[3] for b in some)
                 hit = at is None or inside(at,boxes)
-                clicks.append(dict(at=at,hit=hit,ms=ms))
+                clicks.append(dict(at=at,hit=hit,ms=ms,how=getattr(point,"how","eyes")))
                 if not (point and point.tries>1):
                     break
                 page.click(*at)                             # For real: a wrong click leaves its mess behind
@@ -297,7 +355,7 @@ def play(name,page,point,folder,wait,before=()):
                 tried.append(at)
                 boxes = page.find(s[2]) or boxes
             b = min(boxes,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
-            rows.append(dict(task=name,step=n,say=s[1],hit=hit,first=clicks[0]["hit"],tries=clicks,at=at,boxes=boxes,
+            rows.append(dict(task=name,step=n,say=s[1],hit=hit,first=clicks[0]["hit"],how=clicks[-1]["how"],tries=clicks,at=at,boxes=boxes,
                              ms=sum(c["ms"] for c in clicks),size=page.size,side=max(b[2]-b[0],b[3]-b[1])))
             if point:
                 (folder/f"{name}-{n}-{'hit' if hit else 'MISS'}.png").write_bytes(shot)
@@ -345,13 +403,15 @@ def main(args):
                 break
             except OSError:
                 time.sleep(.25)
-        point = None if args.dry else Nyx(args.init,args.tries)
-        names = args.only.split(",") if args.only else list(FRESH if args.fresh else [n for n in TASKS if n not in FRESH])
+        point = Recorder(folder) if args.record else None if args.dry else Nyx(args.init,args.tries,args.names)
+        names = args.only.split(",") if args.only else list(TASKS if args.all else FRESH if args.fresh else [n for n in TASKS if n not in FRESH])
         pages = {n:Page(TASKS[n][0],size) for n in names}
         time.sleep(args.load)
         rows = []
         for n in names:
             try:
+                if point:
+                    point.page = pages[n]
                 some = play(n,pages[n],point,folder,args.wait,rows)
             except Exception as e:                      # One broken page must not end the test, but it must show
                 some = [dict(task=n,step=0,say=repr(e)[:200],hit=None)]
@@ -367,6 +427,9 @@ def main(args):
         print("ALL",args.name,"clicks",sum(r["hit"] for r in marked),"of",len(marked),"tasks",done,"of",len(names),
               "median ms",times[len(times)//2] if times else None,"under 40 px",
               sum(r["hit"] for r in marked if r["side"]<40),"of",sum(r["side"]<40 for r in marked),
+              *(x for how in ("name","eyes") for x in ("| by "+how,sum(r["hit"] for r in marked if r["how"].startswith(how)),"of",
+                sum(r["how"].startswith(how) for r in marked),"ms",sorted([r["ms"] for r in marked if r["how"].startswith(how)] or [0])[
+                sum(r["how"].startswith(how) for r in marked)//2])),
               "| first try",sum(r["first"] for r in marked),"fixed by retrying",sum(r["hit"] and not r["first"] for r in marked),
               "spoiled",sum(r["first"] and not r["hit"] for r in marked),
               "| bad clicks doubted",sum(c["sure"]<0 for r in marked for c in r["tries"] if "sure" in c and not c["hit"]),
@@ -385,6 +448,9 @@ if __name__=="__main__":
     a.add_argument("--init",default="D:/nyx_data/phase12/keep/own3-219.pt")
     a.add_argument("--size",default="1920x1080")
     a.add_argument("--only")
+    a.add_argument("--names",type=float,default=0.,help="use a control's accessibility name when at least this sure")
+    a.add_argument("--all",action="store_true")
+    a.add_argument("--record",action="store_true")
     a.add_argument("--fresh",action="store_true",help="the apps the self-check was not tuned on")
     a.add_argument("--tries",type=int,default=1)
     a.add_argument("--load",type=float,default=20)

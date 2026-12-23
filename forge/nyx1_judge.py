@@ -5,6 +5,7 @@ words Yes and No. Three questions are added up on the scale they had on the firs
 """
 import json
 from pathlib import Path
+import re
 
 import torch
 from PIL import Image, ImageDraw
@@ -39,7 +40,9 @@ class Checked:
             m = net.model
             words = [[m.proc.tokenizer.encode(w,add_special_tokens=False)[0] for w in some]
                      for some in (("Yes","yes"," Yes"),("No","no"," No"))]
-            kept.update(holo=m,layers=list(m.core.language_model.layers),
+            token = {str(i):m.proc.tokenizer.encode(str(i),add_special_tokens=False)[0] for i in range(10)}
+            token["end"] = m.proc.tokenizer.convert_tokens_to_ids("<|im_end|>")
+            kept.update(token=token,digits={k:m.net.lm_head.weight[i].detach().float().clone() for k,i in token.items()},holo=m,layers=list(m.core.language_model.layers),
                         rows=[m.net.lm_head.weight[w].detach().float().clone() for w in words])
             return net
         phase11_train.engine = whole
@@ -49,6 +52,7 @@ class Checked:
             phase11_train.engine = make
         self.p.new.eval()
         self.holo,self.layers,self.rows = kept["holo"],torch.nn.ModuleList(kept["layers"]),kept["rows"]
+        self.token,self.digits = kept["token"],kept["digits"]
         self.scale = json.loads(SCALE.read_text()) if SCALE.exists() else None
 
     @torch.no_grad()
@@ -105,3 +109,61 @@ class Checked:
         """How sure it is that the click was right. Below zero it doubts it."""
         a = self.answers(before,after,at,label)
         return sum((a[k]-self.scale[k][0])/self.scale[k][1] for k in a)-self.scale["line"]
+
+
+TAGS = re.compile(r"<[^>]+>")
+PICK = ('Controls on the screen, with where each one is (0-100 across, 0-100 down):\n%s\n0. none of these\n\n'
+        'The user wants to: "%s". Which control should be clicked? Use 0 if no control in the list clearly fits. '
+        'Answer with its number only.')
+
+
+class Named(Checked):
+    """Reads the accessibility names too: the 4B picks a control by name, or says that none fits."""
+    def listed(self,tree,size,most=250):
+        out,seen = [],set()
+        for name,role,b in tree:
+            name = " ".join(TAGS.sub(" ",name.split("<span")[0]).split())[:60]
+            key = name,round(b[0]/8),round(b[1]/8)
+            if len(name)<1 or key in seen or (b[2]-b[0])*(b[3]-b[1])>.2*size[0]*size[1]:
+                continue
+            seen.add(key)
+            out.append((name,role,b))
+        return out[:most]
+
+    @torch.no_grad()
+    def by_name(self,tree,size,label,image=None):
+        """(control, chance) or (None, chance that no name fits)."""
+        some = self.listed(tree,size)
+        if not some:
+            return None,1.
+        rows = "\n".join(f"{i}. {n} ({r}) at {(b[0]+b[2])/2/size[0]*100:.0f},{(b[1]+b[3])/2/size[1]*100:.0f}"
+                         for i,(n,r,b) in enumerate(some,1))
+        m,words = self.holo,self.holo.core.language_model
+        content = ([{"type":"image"}] if image else [])+[{"type":"text","text":PICK%(rows,label)}]
+        s = m.proc.apply_chat_template([{"role":"user","content":content}],tokenize=False,add_generation_prompt=True,
+                                       enable_thinking=False)
+        batch = m.proc(text=[s],images=[image.resize((896,512),3)] if image else None,return_tensors="pt").to("cuda")
+        ids,sure,said = batch["input_ids"],1.,""
+        short,words.layers = words.layers,self.layers
+        try:
+            for _ in range(3):
+                left = [str(i) for i in range(len(some)+1) if str(i).startswith(said)]
+                follow = {q[len(said)] for q in left if len(q)>len(said)}
+                keys = sorted(follow)+(["end"] if said in left else [])
+                if keys==["end"]:
+                    break
+                more = dict(batch,input_ids=ids,attention_mask=torch.ones_like(ids))
+                if "mm_token_type_ids" in more:
+                    pad = ids.size(1)-more["mm_token_type_ids"].size(1)
+                    more["mm_token_type_ids"] = torch.nn.functional.pad(more["mm_token_type_ids"],(0,pad))
+                h = m.net.model(**more,use_cache=False).last_hidden_state[0,-1].float()
+                chance = torch.stack([self.digits[k]@h for k in keys]).softmax(0)
+                best = int(chance.argmax())
+                sure *= float(chance[best])
+                if keys[best]=="end":
+                    break
+                said += keys[best]
+                ids = torch.cat((ids,torch.tensor([[self.token[keys[best]]]],device="cuda")),1)
+        finally:
+            words.layers = short
+        return (some[int(said)-1] if int(said) else None),sure

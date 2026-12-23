@@ -117,6 +117,20 @@ fixed 1 click and spoiled 4 right ones by doubting them. The checker itself held
 of 30 good ones. Its line was set on the first nine apps. What failed is the second guess, so use the doubt to ask for
 help rather than to click again.
 
+**With the accessibility tree** (`--names .6`, `Named` in `nyx1_judge.py`): the 4B reads the list of control names and
+picks one by number, or says none fits. When it is under 60% sure, the pointer answers from pixels. The 60% was set on the
+nine apps.
+
+| Right on the first try | Pixels only | Names, then pixels |
+|---|---:|---:|
+| Nine apps | 44 of 53 | 50 of 53 |
+| Five later apps | 29 of 35 | 31 of 35 |
+| Together | 73 of 88 (83%) | 81 of 88 (92%) |
+
+By name 57 of 58, median 343 ms; by eye 24 of 30, 1,927 ms, name list included. The tree itself took about 30 ms in most
+apps and up to 1 s on Wikipedia. JS Paint, miniPaint, Method Draw and GeoGebra give no names for most of their tools. Peak
+memory was 10.0 GB. The test can only use controls whose name the page holds somewhere, which favours names a little.
+
 ## Tools
 
 - `watch.py`: live page at http://127.0.0.1:8797. `--exam N` in `phase11_train.py` feeds it a fixed test of 152 practice
