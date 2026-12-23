@@ -8,7 +8,7 @@ sys.path.insert(0, str((HERE if (HERE/"nyx").exists() else HERE.parent)/"nyx"))
 import pick
 from v2_agent import ClosedLoopAgent
 from answer_check import gap_missing
-from page_notes import SaveWatch, SentForms, form_sent
+from page_notes import Forms, Pages, SaveWatch, form_sent, parts_sent
 from v2_stream import dedupe_nested, sent_fields
 
 CELL, BTN, LINK, CHK, TEXT = "50029", "50000", "50005", "50002", "50020"
@@ -133,16 +133,85 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(form_sent(acts, {"name"}, ['Name = "Ada"', "Email is missing"]), "")
 
     def test_the_same_form_is_not_sent_twice(self):
-        form = lambda who: [act("click", "Edit:Name"), act("type", text=who), act("click", "Btn:Add customer")]
-        f = SentForms()
-        self.assertEqual(f.refuse(self.goal, form("Ada")), "")
-        f.add(form("Ada"), ["Customer added"])
-        self.assertIn("already went out", f.refuse(self.goal, form(" ada")))
-        self.assertEqual(f.refuse(self.goal, form("Bo")), "")
-        self.assertEqual(f.refuse("add Ada twice", form("Ada")), "")
-        self.assertTrue(f.refuse("add the three people from the article", form("Ada")))
-        f.add(form("Cy"), ["Error: try again"])
-        self.assertEqual(f.refuse(self.goal, form("Cy")), "")
+        fill = lambda who: [act("click", "Edit:Name"), act("type", text=who)]
+        send = [act("click", "Btn:Add customer")]
+        f = Forms()
+        self.assertEqual(f.refuse(self.goal, fill("Ada")+send), "")
+        f.ran(fill("Ada")+send, True, ["Customer added"])
+        self.assertIn("already went out", f.refuse(self.goal, fill(" ada")+send))
+        self.assertEqual(f.refuse(self.goal, fill("Bo")+send), "")
+        self.assertEqual(f.refuse("add Ada twice", fill("Ada")+send), "")
+        self.assertTrue(f.refuse("add the three people from the article", fill("Ada")+send))
+        f.ran(fill("Ada"), False, [])                               # filled in one act, the button in the next
+        self.assertIn("already went out", f.refuse(self.goal, send))
+        f = Forms()
+        f.ran(fill("Cy")+send, True, ["Error: try again"])
+        self.assertEqual(f.refuse(self.goal, fill("Cy")+send), "")
+
+    def test_a_choice_nobody_made_is_held_when_what_was_read_speaks_against_it(self):
+        now = ['Country = "Brazil" (dropdown: click it to see its choices)', "Standard (free) (selected)"]
+        page = "Visible controls: Cmb:Country, Rad:Standard (free), Rad:Express ($12), Rad:Pickup point, Btn:Place order"
+        read = "send it to porto, portugal. express please, we need it this week. " + " ".join(now).lower()
+        fill = [act("click", "Edit:Name"), act("type", text="Ada"), act("click", "Edit:Email"), act("type", text="a@b.c")]
+        send = [act("click", "Btn:Place order")]
+        f = Forms()
+        why = f.untouched(fill+send, now, page, read, "order it with the delivery they asked for")
+        self.assertIn('Country is still "Brazil"', why)
+        self.assertIn("points to 'Express ($12)'", why)
+        self.assertNotIn("Pickup", why)
+        self.assertEqual(f.untouched(fill+send, now, page, read), "")               # said once
+        self.assertEqual(Forms().untouched(fill+send, now[1:], page, "nothing about delivery"), "")
+        self.assertEqual(Forms().untouched(fill+send, now[:1], page, "she lives in brazil"), "")
+        f = Forms()
+        f.ran(fill, False, [])
+        f.note_pick('Country = "Spain"')
+        self.assertNotIn("Country", f.untouched(send, now, page, read))
+        self.assertEqual(Forms().untouched([act("click", "Edit:Search"), act("type", text="x"), act("click", "Btn:Search")], now, page, read), "")
+        self.assertEqual(Forms().untouched(fill, now, page, read), "")
+
+    def test_the_choice_is_checked_against_what_was_read_about_this_one(self):
+        now = ['Country = "Brazil" (dropdown: click it to see its choices)']
+        read = "azul foods brazil active " * 20 + "new contacts: helena prado, ceramics, portugal, helena@prado.test. " + " ".join(now).lower()
+        acts = [act("click", "Edit:Name"), act("type", text="Helena Prado"), act("click", "Edit:Email"), act("type", text="helena@prado.test"),
+                act("click", "Btn:Add customer")]
+        self.assertIn("portugal", Forms().untouched(acts, now, "", read))
+        self.assertEqual(Forms().untouched(acts, now, "", read.replace("portugal", "brazil")), "")
+
+    def test_stops_before_leaving_a_page_that_is_not_saved(self):
+        w = SaveWatch()
+        acts = [act("click", "Btn:Share usage data"), act("click", "Link:Display")]
+        n, why = w.stop_at(self.goal, acts, self.page)
+        self.assertEqual(n, 1)
+        self.assertIn("Save changes", why)
+        self.assertEqual(w.stop_at(self.goal, acts, self.page), (2, ""))            # it insists
+        keys = [act("click", "Cmb:Time zone"), act("key", keys="l"), act("key", keys="enter"), act("click", "Link:Privacy")]
+        self.assertEqual(SaveWatch().stop_at(self.goal, keys, self.page)[0], 3)
+        saved = [acts[0], act("click", "Btn:Save changes"), acts[1]]
+        self.assertEqual(SaveWatch().stop_at(self.goal, saved, self.page), (3, ""))
+        self.assertEqual(SaveWatch().stop_at(self.goal, acts, "Btn:Share usage data, Link:Display"), (2, ""))
+        self.assertEqual(SaveWatch().stop_at(self.goal, acts[1:], self.page), (1, ""))
+
+    def test_the_browsers_own_save_popup_is_not_the_page(self):
+        w = SaveWatch()
+        order = [act("click", "Btn:Place order")]
+        self.assertEqual(w.after(self.goal, order, 'Country = "Portugal"', (), [], "Btn:Save, Btn:No thanks", "Btn:Place order"), {})
+        self.assertEqual(w.after(self.goal, (), 'Country = "Portugal"', (), [], "Btn:Save, Btn:No thanks", "Btn:Place order"), {})
+        self.assertEqual(w.at_done(), "")
+
+    def test_parts_of_the_plan_are_ticked_when_their_form_went_out(self):
+        plan = [dict(part="Add Marta Rios", state="todo"), dict(part="Add Jonas Weil", state="todo")]
+        self.assertEqual(parts_sent(plan, ["marta rios", "marta@rios.test"]), plan[:1])
+
+    def test_the_rest_of_a_list(self):
+        p = Pages()
+        p.look(["17 customers", "Page 1 of 2"])
+        self.assertIn("page 2", p.missing("put every customer on hold"))
+        self.assertEqual(p.missing("put every customer on hold"), "")
+        p = Pages()
+        p.look(["Page 1 of 2"])
+        self.assertEqual(p.missing("open the first one"), "")
+        p.look(["Page 2 of 2"])
+        self.assertEqual(p.missing("count all of them"), "")
 
 
 class GapTests(unittest.TestCase):

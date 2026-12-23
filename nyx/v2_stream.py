@@ -4364,6 +4364,7 @@ class StreamAgent:
         self._typed_fields = {}
         self._save_watch = None
         self._sent_forms = None
+        self._list_pages = None
         self._opened_hosts = set()
         self._new_tabs = 0
         self._stale_task = False
@@ -5183,6 +5184,8 @@ class StreamAgent:
                     note = self._picked_note
                     self._picked_note = None
                     now_ = self._viewport_text()
+                    self._forms().note_pick(note)
+                    self._pages().look(now_)
                     return {"ok": True, "status": "advanced", "picked": note,
                             **self._saves().after(str(self.goal or ""), (), note, (), now_, getattr(self, "_last_listing", "")),
                             "screen_text_now": now_}, f"pick {note}"
@@ -5792,6 +5795,26 @@ class StreamAgent:
             self.log(f"[page] {twice}")
             return {"ok": False, "status": "already_sent", "message": twice,
                     "screen_text_now": self._viewport_text(), **self._anchor()}, "same form refused"
+        self._form_held = ""
+        run_, why_ = self._saves().stop_at(str(self.goal or ""), actions, getattr(self, "_last_listing", "")
+                                           or getattr(self, "_intro_controls", "") or "")
+        if why_ and not self._overridden():
+            self.log(f"[page] {why_}")
+            if not run_:
+                return {"ok": False, "status": "not_saved_yet", "message": why_,
+                        "screen_text_now": self._viewport_text(), **self._anchor()}, "page not saved"
+            actions, self._form_held = tuple(actions[:run_]), why_
+        self._forms().note_pick(getattr(self, "_picked_note", None) or "")
+        if not self._form_held and len(actions) and (actions[-1].target_label or "").startswith("Btn:") and not self._overridden():
+            held = self._forms().untouched(
+                actions, await asyncio.to_thread(self._viewport_text), getattr(self, "_last_listing", ""),
+                getattr(self, "_seen_text", ""), str(self.goal or ""))
+            if held:
+                self.log(f"[page] {held}")
+                if len(actions) == 1:
+                    return {"ok": False, "status": "not_sent_yet", "message": held,
+                            "screen_text_now": self._viewport_text(), **self._anchor()}, "choices not looked at"
+                actions, self._form_held = tuple(actions[:-1]), held        # fill it in, leave the button for the next act
         self._page_before = (await asyncio.to_thread(visible_text, self.root))[:80] if (
             browser and actions and changes_view(actions[-1])
             and not getattr(self, "_board_paste", False)) else None
@@ -6166,11 +6189,19 @@ class StreamAgent:
         import page_notes
         sent_now = sent_fields(actions, self.__dict__.setdefault("_typed_fields", {})) if ok else set()
         self.__dict__.setdefault("_sent_fields", set()).update(sent_now)
-        page_facts = self._saves().after(str(self.goal or ""), actions, picked_note or "", text_before, text_now, listing)
+        page_facts = self._saves().after(str(self.goal or ""), actions, picked_note or "", text_before, text_now, listing,
+                                         getattr(self, "_last_listing", "") or getattr(self, "_intro_controls", "") or "")
         self._last_listing = listing
         if sent_note := page_notes.form_sent(actions, sent_now, text_now):
             page_facts["form_sent"] = sent_note
-            self._forms().add(actions, changed["appeared"])
+            for part in page_notes.parts_sent(self.checklist, self._forms().would_send(actions)):
+                part.update(state="done", evidence="sent with the form")
+        if ok:
+            self._forms().note_pick(picked_note or "")
+            self._forms().ran(actions, bool(sent_note), changed["appeared"])
+        if held := self.__dict__.pop("_form_held", ""):
+            page_facts["not_sent_yet"] = held
+        self._pages().look(text_now)
         if page_facts:
             self.log(f"[page] {'; '.join(page_facts)}")
         unsubmitted = pending_typing(actions, results)
@@ -6411,8 +6442,14 @@ class StreamAgent:
     def _forms(self):
         import page_notes
         if getattr(self, "_sent_forms", None) is None:
-            self._sent_forms = page_notes.SentForms()
+            self._sent_forms = page_notes.Forms()
         return self._sent_forms
+
+    def _pages(self):
+        import page_notes
+        if getattr(self, "_list_pages", None) is None:
+            self._list_pages = page_notes.Pages()
+        return self._list_pages
 
     def _saves(self):
         import page_notes
@@ -7674,9 +7711,10 @@ class StreamAgent:
                                         self.log(f"[answer] bounced: {why}")
                                         self._last_activity = time.perf_counter()
                                         continue
-                                unsaved = "" if self._overridden() else self._saves().at_done()
+                                unsaved = "" if self._overridden() else (
+                                    self._saves().at_done() or self._pages().missing(str(self.goal or "")))
                                 if unsaved:
-                                    await self._respond(call, {"ok": False, "status": "not_saved", "message": unsaved})
+                                    await self._respond(call, {"ok": False, "status": "not_finished", "message": unsaved})
                                     self.log(f"[done?] refused: {unsaved}")
                                     self._last_activity = time.perf_counter()
                                     continue
@@ -7898,7 +7936,9 @@ class StreamAgent:
                                     self.overlay.show("working", f"Finding {q[:40]}")
                                 try:
                                     self._acting = True
-                                    result = await asyncio.to_thread(find_tool.search, self.root, q) if self.root else \
+                                    result = await asyncio.to_thread(
+                                        find_tool.search, self.root, q, count_all=bool(re.search(
+                                            r"\b(?:how many|count|number of)\b", str(self.goal or ""), re.I))) if self.root else \
                                         {"ok": False, "status": "refused", "reason": "no window"}
                                 except Exception as e:
                                     result = {"ok": False, "status": "error", "reason": repr(e)[:200]}
