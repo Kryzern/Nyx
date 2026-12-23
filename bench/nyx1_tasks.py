@@ -96,6 +96,50 @@ TASKS = dict(
         (C,"change the color theme","Theme"),(KEY,"Escape"),
         (C,"show the JavaScript menu","^JavaScript$")]),
 )
+# Written after the self-check was tuned on the nine above: the fair test of it.
+FRESH = dict(
+    piskel=("https://www.piskelapp.com/p/create/sprite/",[
+        (C,"choose the paint bucket",">Paint bucket"),
+        (C,"choose the eraser",">Eraser"),
+        (C,"choose the tool for drawing circles",">Circle"),
+        (C,"choose the color picker",">Color picker"),
+        (C,"draw with a mirrored pen",">Vertical mirror"),
+        (C,"swap the two colors","^Swap colors"),
+        (C,"add a new layer",">Create a layer|^Create a layer"),
+        (C,"show or hide the grid","^Toggle grid")]),
+    minipaint=("https://viliusle.github.io/miniPaint/",[
+        (C,"choose the magic wand","^Magic Wand"),
+        (C,"choose the crop tool","^Crop"),
+        (C,"choose the text tool","^Text \\("),
+        (C,"choose the blur tool","^Blur$"),
+        (C,"choose the gradient tool","^Gradient"),
+        (C,"choose the clone stamp","^Clone"),
+        (C,"zoom in on the picture","^Zoom in"),
+        (C,"open the Layer menu","^Layer$")]),
+    method=("https://editor.method.ac/",[
+        (C,"choose the line tool","^Line Tool"),
+        (C,"choose the tool for drawing circles","^Ellipse"),
+        (C,"choose the star and shapes tool","^Shape Tool"),
+        (C,"choose the text tool","^Text Tool"),
+        (C,"choose the eyedropper","^Eyedropper"),
+        (C,"switch to light mode","lightmode"),
+        (C,"choose the pencil","^Pencil Tool")]),
+    scratch=("https://scratch.mit.edu/projects/editor/",[
+        (C,"run the project","^Go$"),
+        (C,"stop the project","^Stop$"),
+        (C,"show the sounds","^Sounds$"),
+        (C,"show the costumes","^Costumes$"),
+        (C,"go back to the code blocks","^Code$"),
+        (C,"hide the cat","^Hide sprite"),
+        (C,"make the stage smaller","small stage")]),
+    regex101=("https://regex101.com/",[
+        (C,"switch to substitution","^Substitution"),
+        (C,"open the unit tests","^Unit Tests"),
+        (C,"go back to matching","^Match$"),
+        (C,"hide the panel on the left","^Collapse navigation panel"),
+        (C,"hide the panel on the right","^Collapse details panel")]),
+)
+TASKS.update(FRESH)
 
 FIND = """(()=>{const want=new RegExp(%s,'i'),out=[];
 const walk=root=>{for(const e of root.querySelectorAll('*')){if(e.shadowRoot)walk(e.shadowRoot);
@@ -163,6 +207,52 @@ class Page:
             self.do("Input.dispatchKeyEvent",type=kind,key=name,code=name,windowsVirtualKeyCode=code)
 
 
+def settled(page,least=.7,most=4):
+    """The screen once it has stopped changing."""
+    time.sleep(least)
+    end,last = time.time()+most-least,page.png()
+    while time.time()<end:
+        time.sleep(.25)
+        now = page.png()
+        if now==last:
+            break
+        last = now
+    return last
+
+
+class Nyx:
+    """nyx-1 as the test sees it: PNG and words in, pixels out."""
+    def __init__(self,init,tries):
+        sys.path.insert(0,str(ROOT/"forge"))
+        import torch
+        from PIL import Image
+        torch.cuda.set_per_process_memory_fraction(.9)
+        self.open = lambda png:Image.open(io.BytesIO(png)).convert("RGB")
+        self.tries,self.sync = tries,torch.cuda.synchronize
+        if tries>1:
+            from nyx1_judge import Checked
+            self.m = Checked(init)
+        else:
+            from phase11_train import ready
+            self.m = ready(init)
+            self.m.new.eval()
+
+    def where(self,png,words,tried):
+        image,t = self.open(png),time.perf_counter()
+        if self.tries>1:
+            xy = self.m.spots(image,words,tried)[0]
+        else:
+            self.m.look(image)
+            x,y = self.m.click(words)["xy"]
+            xy = x*image.width,y*image.height
+            self.m.forget()
+        self.sync()
+        return list(xy),round((time.perf_counter()-t)*1000)
+
+    def judge(self,before,after,at,words):
+        return self.m.judge(self.open(before),self.open(after),at,words)
+
+
 def play(name,page,point,folder,wait,before=()):
     """One task. `point(png, words)` returns pixels, or None to let the right control click itself."""
     steps,n = TASKS[name][1],0
@@ -190,17 +280,38 @@ def play(name,page,point,folder,wait,before=()):
                 rows.append(dict(task=name,step=n,say=s[1],hit=None,names=[b[4] for b in page.find(NAMES)][:80]))
                 (folder/f"{name}-{n}-lost.png").write_bytes(page.png())
                 continue
-            shot = page.png()
-            at,ms = point(shot,s[1]) if point else (None,0)
-            hit = at is None or any(b[0]<=at[0]<=b[2] and b[1]<=at[1]<=b[3] for b in boxes)
+            tried,clicks = [],[]
+            while True:
+                shot = page.png()
+                at,ms = point.where(shot,s[1],tried) if point else (None,0)
+                inside = lambda q,some:any(b[0]<=q[0]<=b[2] and b[1]<=q[1]<=b[3] for b in some)
+                hit = at is None or inside(at,boxes)
+                clicks.append(dict(at=at,hit=hit,ms=ms))
+                if not (point and point.tries>1):
+                    break
+                page.click(*at)                             # For real: a wrong click leaves its mess behind
+                after = settled(page)
+                clicks[-1]["sure"] = point.judge(shot,after,at,s[1])
+                if clicks[-1]["sure"]>=0 or len(clicks)==point.tries:
+                    break
+                tried.append(at)
+                boxes = page.find(s[2]) or boxes
             b = min(boxes,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
-            rows.append(dict(task=name,step=n,say=s[1],hit=hit,at=at,boxes=boxes,ms=ms,size=page.size,side=max(b[2]-b[0],b[3]-b[1])))
+            rows.append(dict(task=name,step=n,say=s[1],hit=hit,first=clicks[0]["hit"],tries=clicks,at=at,boxes=boxes,
+                             ms=sum(c["ms"] for c in clicks),size=page.size,side=max(b[2]-b[0],b[3]-b[1])))
             if point:
                 (folder/f"{name}-{n}-{'hit' if hit else 'MISS'}.png").write_bytes(shot)
                 part = folder/"clicks.part"                 # The live page reads this while the test runs
                 part.write_text(json.dumps([*before,*rows]))
                 part.replace(folder/"clicks.json")
-            page.click(*(at if hit and at else ((b[0]+b[2])/2,(b[1]+b[3])/2)))
+            if "sure" in clicks[-1]:                        # Already clicked. The right control follows only after a miss
+                if not hit:
+                    now = page.find(s[2])
+                    if now:
+                        b = min(now,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
+                        page.click((b[0]+b[2])/2,(b[1]+b[3])/2)
+            else:
+                page.click(*(at if hit and at else ((b[0]+b[2])/2,(b[1]+b[3])/2)))
         time.sleep(wait)
     (folder/f"{name}-end.png").write_bytes(page.png())
     return rows
@@ -234,23 +345,8 @@ def main(args):
                 break
             except OSError:
                 time.sleep(.25)
-        point = None
-        if not args.dry:
-            sys.path.insert(0,str(ROOT/"forge"))
-            import torch
-            from PIL import Image
-            from phase11_train import ready
-            p = ready(args.init)
-            p.new.eval()
-            def point(png,words):
-                image = Image.open(io.BytesIO(png)).convert("RGB")
-                t = time.perf_counter()
-                p.look(image)
-                xy = p.click(words)["xy"]
-                p.forget()
-                torch.cuda.synchronize()
-                return [xy[0]*image.width,xy[1]*image.height],round((time.perf_counter()-t)*1000)
-        names = args.only.split(",") if args.only else list(TASKS)
+        point = None if args.dry else Nyx(args.init,args.tries)
+        names = args.only.split(",") if args.only else list(FRESH if args.fresh else [n for n in TASKS if n not in FRESH])
         pages = {n:Page(TASKS[n][0],size) for n in names}
         time.sleep(args.load)
         rows = []
@@ -270,7 +366,13 @@ def main(args):
         times = sorted(r["ms"] for r in marked)
         print("ALL",args.name,"clicks",sum(r["hit"] for r in marked),"of",len(marked),"tasks",done,"of",len(names),
               "median ms",times[len(times)//2] if times else None,"under 40 px",
-              sum(r["hit"] for r in marked if r["side"]<40),"of",sum(r["side"]<40 for r in marked),flush=True)
+              sum(r["hit"] for r in marked if r["side"]<40),"of",sum(r["side"]<40 for r in marked),
+              "| first try",sum(r["first"] for r in marked),"fixed by retrying",sum(r["hit"] and not r["first"] for r in marked),
+              "spoiled",sum(r["first"] and not r["hit"] for r in marked),
+              "| bad clicks doubted",sum(c["sure"]<0 for r in marked for c in r["tries"] if "sure" in c and not c["hit"]),
+              "of",sum("sure" in c and not c["hit"] for r in marked for c in r["tries"]),
+              "good clicks doubted",sum(c["sure"]<0 for r in marked for c in r["tries"] if "sure" in c and c["hit"]),
+              "of",sum("sure" in c and c["hit"] for r in marked for c in r["tries"]),flush=True)
     finally:
         guard.cancel()
         close()
@@ -283,6 +385,8 @@ if __name__=="__main__":
     a.add_argument("--init",default="D:/nyx_data/phase12/keep/own3-219.pt")
     a.add_argument("--size",default="1920x1080")
     a.add_argument("--only")
+    a.add_argument("--fresh",action="store_true",help="the apps the self-check was not tuned on")
+    a.add_argument("--tries",type=int,default=1)
     a.add_argument("--load",type=float,default=20)
     a.add_argument("--wait",type=float,default=.6)
     a.add_argument("--limit",type=float,default=100)

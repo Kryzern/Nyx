@@ -100,7 +100,22 @@ targets has to improve as well as finding and choosing.
 - **Sharper close-ups, untrained** (`phase12_sharp.py`, 260 practice clicks, 174 right now): handed the target, 198 at 2x,
   204 at 3x and 211 at 4x. As a real third look around his own click: 168, 174 and 175, fixing 9 and breaking 8 at 4x.
 - **A trained third look** (`phase12_third.py`): 4x, with its own copy of the question side, so the first two looks
-  cannot change. `third1` is 1,800 screens.
+  cannot change. `third1` was stopped at 975 of 1,800 screens; at 600 it was 277 of 402 against 279 without it.
+
+## Real web apps
+
+`bench/nyx1_tasks.py`: a headless browser, plain instructions, every click nyx-1's own from pixels alone. The steps are
+given to it, so this measures clicking and not planning. `bench/nyx1_watch.py` shows a run live on port 8798.
+
+| `own3` | Right on the first try | Tasks with no mistake |
+|---|---:|---:|
+| Nine apps | 44 of 53 | 3 of 9 |
+| Five more apps, written later | 29 of 35 | not run without retries |
+
+**Checking itself and retrying once** (`nyx1_judge.py`) did not help on the five later apps: 26 of 35 instead of 29. It
+fixed 1 click and spoiled 4 right ones by doubting them. The checker itself held up: it doubted 11 of 13 bad clicks and 5
+of 30 good ones. Its line was set on the first nine apps. What failed is the second guess, so use the doubt to ask for
+help rather than to click again.
 
 ## Tools
 

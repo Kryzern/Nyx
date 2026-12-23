@@ -24,7 +24,7 @@ sum.textContent=`Run "${d.run}": ${r.filter(x=>x.hit).length} of ${r.length} cli
 g.innerHTML=r.reverse().map(x=>{const[w,h]=x.size,f=`${x.task}-${x.step}-${x.hit?'hit':'MISS'}.png`;
 return `<div class="c ${x.hit?'':'miss'}"><a class=p href="shot/${d.run}/${f}" target=_blank><img loading=lazy src="shot/${d.run}/${f}">`+
 x.boxes.map(b=>`<i class=b style="left:${b[0]/w*100}%;top:${b[1]/h*100}%;width:${(b[2]-b[0])/w*100}%;height:${(b[3]-b[1])/h*100}%"></i>`).join('')+
-`<i class=d style="left:${x.at[0]/w*100}%;top:${x.at[1]/h*100}%"></i></a><div class=t><b>${x.hit?'✓ Right':'✗ Missed'}</b> <span>${esc(x.task)}</span><br>${esc(x.say)}</div></div>`}).join('')}}catch(e){}
+`<i class=d style="left:${x.at[0]/w*100}%;top:${x.at[1]/h*100}%"></i></a><div class=t><b>${x.hit?(x.first===false?'✓ Right on try '+x.tries.length:'✓ Right'):'✗ Missed'}</b> <span>${esc(x.task)}</span><br>${esc(x.say)}</div></div>`}).join('')}}catch(e){}
 setTimeout(go,1500)}go()</script>"""
 
 

@@ -1,0 +1,107 @@
+"""nyx-1 checks its own clicks: one 4B model points, then says whether the click did what was asked.
+
+The pointer stops at layer 24. The checker borrows the same layers, runs on through the last eight and compares the
+words Yes and No. Three questions are added up on the scale they had on the first 53 real-app clicks. Proposals only.
+"""
+import json
+from pathlib import Path
+
+import torch
+from PIL import Image, ImageDraw
+
+import phase11_train
+from zoom_pointer import GRID, around
+
+SPOT = ('The first picture is a screen. The second is a close-up of it with one spot circled in red. The user wants to: '
+        '"%s". Is the circled control the right one to click?')
+EFFECT = ('The user asked to: "%s". The first picture is the screen before one click, the second is the screen after it. '
+          'Did the click do what was asked?')
+BOTH = ('The user asked to: "%s". The first picture is a close-up of where the click will land, circled in red. The second '
+        'is the same place after the click, and the third is the whole screen after the click. Was it the right control?')
+SCALE = Path(__file__).with_name("nyx1_judge.json")         # mean and spread of each question, and the line for doubt
+
+
+def cut(im,at,w=480,mark=True):
+    h = round(w*.6)
+    x,y = min(max(at[0]-w/2,0),im.width-w),min(max(at[1]-h/2,0),im.height-h)
+    c = im.crop((round(x),round(y),round(x)+w,round(y)+h)).resize((960,576),3)
+    if mark:
+        a,b = (at[0]-x)*960/w,(at[1]-y)*960/w
+        ImageDraw.Draw(c).ellipse((a-34,b-34,a+34,b+34),outline=(255,0,0),width=4)
+    return c
+
+
+class Checked:
+    def __init__(self,init):
+        kept,make = {},phase11_train.engine
+        def whole():
+            net = make()
+            m = net.model
+            words = [[m.proc.tokenizer.encode(w,add_special_tokens=False)[0] for w in some]
+                     for some in (("Yes","yes"," Yes"),("No","no"," No"))]
+            kept.update(holo=m,layers=list(m.core.language_model.layers),
+                        rows=[m.net.lm_head.weight[w].detach().float().clone() for w in words])
+            return net
+        phase11_train.engine = whole
+        try:
+            self.p = phase11_train.ready(init)
+        finally:
+            phase11_train.engine = make
+        self.p.new.eval()
+        self.holo,self.layers,self.rows = kept["holo"],torch.nn.ModuleList(kept["layers"]),kept["rows"]
+        self.scale = json.loads(SCALE.read_text()) if SCALE.exists() else None
+
+    @torch.no_grad()
+    def spots(self,image,label,tried=(),apart=18,n=6):
+        """Where it would click, best first, none within `apart` pixels of a better one or of a spot already tried."""
+        p,(h,wide) = self.p,GRID
+        p.look(image)
+        size,tiles = p.rects[0][2:],list(range(len(p.rects)))
+        o = p.logits(label)
+        ranked,best = p.points(o,tiles),int(o[2].argmax())
+        first = next((q for q in ranked if q[2]==best),ranked[0])
+        views = [0,*p.zoom([around(size,q[0]) for q in p.distinct([first,*ranked],size)])]
+        logits,offset,seen = p.logits(label,views)
+        seen = seen.clone()
+        seen[0] = -torch.inf
+        q,v = logits.softmax(-1),seen.softmax(0)
+        cell = q.mean(0)
+        shift = (q[...,None]*offset).sum(0)/q.sum(0)[...,None].clamp_min(1e-8)
+        found,lead = [],int(v.argmax())
+        for i in range(1,len(views)):
+            for s,j in zip(*[t.tolist() for t in (cell[i]*v[i]).topk(60)]):
+                x,y = p.to_screen(views[i],((j%wide+float(shift[i,j,0]))/wide,(j//wide+float(shift[i,j,1]))/h))
+                found.append((s+(i==lead and j==int(cell[i].argmax())),x*size[0],y*size[1]))      # `click`'s answer leads
+        out = []
+        for _,x,y in sorted(found,reverse=True):
+            if all(max(abs(x-a),abs(y-b))>=apart for a,b in [*tried,*out]):
+                out.append((x,y))
+            if len(out)==n:
+                break
+        p.forget()
+        return out
+
+    @torch.no_grad()
+    def ask(self,images,text):
+        self.p.state = self.p.screen = None                 # Room for the checker; the next look reads afresh
+        m,words = self.holo,self.holo.core.language_model
+        turn = [{"role":"user","content":[*[{"type":"image"} for _ in images],{"type":"text","text":text+" Answer Yes or No."}]}]
+        s = m.proc.apply_chat_template(turn,tokenize=False,add_generation_prompt=True,enable_thinking=False)
+        batch = m.proc(text=[s],images=images,return_tensors="pt").to("cuda")
+        short,words.layers = words.layers,self.layers
+        try:
+            h = m.net.model(**batch,use_cache=False).last_hidden_state[0,-1].float()
+        finally:
+            words.layers = short
+        return float(torch.logsumexp(self.rows[0]@h,0)-torch.logsumexp(self.rows[1]@h,0))
+
+    def answers(self,before,after,at,label):
+        small = lambda im:im.resize((1344,756),3)
+        return dict(spot=self.ask([small(before),cut(before,at)],SPOT%label),
+                    effect=self.ask([small(before),small(after)],EFFECT%label),
+                    both=self.ask([cut(before,at),cut(after,at,mark=False),small(after)],BOTH%label))
+
+    def judge(self,before,after,at,label):
+        """How sure it is that the click was right. Below zero it doubts it."""
+        a = self.answers(before,after,at,label)
+        return sum((a[k]-self.scale[k][0])/self.scale[k][1] for k in a)-self.scale["line"]
