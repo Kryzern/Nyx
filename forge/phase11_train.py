@@ -15,14 +15,14 @@ import time
 import torch
 
 from fast_attention import quick
-from innerzoom import engine
+from innerzoom import GRID, engine
 from deep_pointer import DeepPointer
 from late_pointer import LatePointer
 from phase10_train import RESULTS, load
 from phase11_data import checks, mix
 from phase8_tiles import pro
 from phase8_train import held_rows
-from phase9_train import ahead, score
+from phase9_train import ahead, read, score
 from region_data import atomic, digest
 from share_pointer import trim
 from sight_pointer import SightPointer
@@ -143,6 +143,36 @@ def check(p,sets):
                 **{k:{n:r[n] for n in ("hits","n","icons","covered","picked","first")} for k,r in parts.items()})
 
 
+@torch.no_grad()
+def exam(p,sets,places,every=3):
+    """A quick fixed test on every third unseen practice screen: the average chance that a click lands, and clicks right.
+
+    For watching only. It never picks a checkpoint; `check` does that.
+    """
+    p.new.eval()
+    chance,right,n = 0.,0,0
+    h,w = GRID
+    for g in [g for some in sets.values() for g in some][::every]:
+        picks = [(t,tuple(b)) for t,b in g["targets"]]
+        own = places.get(p,g,read(g),picks)
+        for (label,box),rects in zip(picks,own):
+            views = [0,*p.zoom(rects)]
+            out = p.logits(label,views)
+            _,good,choose = p.reward_loss(out,box,views)
+            chance += float((choose*good).sum(-1).mean())
+            seen,prob = out[2].clone(),out[0].softmax(-1)
+            seen[0] = -torch.inf
+            v = int(seen.argmax())
+            c = int(prob[:,v].mean(0).argmax())
+            d = (prob[:,v,c,None]*out[1][:,v,c]).sum(0)/prob[:,v,c].sum().clamp_min(1e-8)
+            x,y = p.to_screen(views[v],((c%w+float(d[0]))/w,(c//w+float(d[1]))/h))
+            right += box[0]<=x<=box[2] and box[1]<=y<=box[3]
+            n += 1
+            p.forget()
+    p.new.train()
+    return dict(chance=round(chance/n,4),right=int(right),n=n)
+
+
 def train(args):
     if (OUT/args.name/"skip").exists():         # A queued run that is no longer wanted
         return print("NOT RUN",args.name,flush=True)
@@ -162,13 +192,32 @@ def train(args):
             groups.append(dict(params=list(getattr(p,k).parameters()),lr=lr))
     params = [q for g in groups for q in g["params"]]
     opt = torch.optim.AdamW(groups,weight_decay=.01)
-    steps = max(1,len(rows)//args.accumulate)
-    sched = torch.optim.lr_scheduler.LambdaLR(
-        opt,lambda s:min(1,(s+1)/20)*(.05+.475*(1+math.cos(math.pi*min(1,s/steps)))))
-    sets = checks()
-    log = dict(args={k:str(v) for k,v in vars(args).items()},checks=[])
-    start,rng = time.time(),random.Random(args.seed+1)
+    steps,done = max(1,len(rows)//args.accumulate),0
+    sets,log = checks(),dict(args={k:str(v) for k,v in vars(args).items()},checks=[],exams=[])
     zero = lambda:dict(loss=0.,reward=0.,n=0,found=0)
+    def quiz(i):
+        t = time.time()
+        log["exams"].append(dict(screen=i,**exam(p,sets,places)))
+        atomic(folder/"log.json",log)
+        print("EXAM",log["exams"][-1],"seconds %.0f"%(time.time()-t),flush=True)
+    if args.exam:                               # The starting model sets the mark to beat
+        quiz(0)
+        places.save()
+    if args.resume:                             # The same screens, from where the save was made
+        ck = torch.load(args.resume,map_location="cuda",weights_only=True)
+        p.eyes.load_state_dict(ck["eyes"])
+        for k,m in p.late.items():
+            m.load_state_dict(ck["late"][k])
+        for k in ("deep","sight"):
+            if k in ck:
+                getattr(p,k).load_state_dict(ck[k])
+        done = ck["screen"]
+        del ck
+        if args.exam:
+            quiz(done)
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt,lambda s:min(1,(s+1)/20)*(.05+.475*(1+math.cos(math.pi*min(1,(s+done//args.accumulate)/steps)))))
+    start,rng = time.time(),random.Random(args.seed+1)
     totals = zero()
     def test(i):
         log["checks"].append(dict(screen=i,minutes=round((time.time()-start)/60,1),**check(p,sets)))
@@ -179,7 +228,7 @@ def train(args):
     if args.first:
         test(0)
     waiting = 0
-    for i,(g,image) in enumerate(ahead(rows),1):
+    for i,(g,image) in enumerate(ahead(rows[done:]),done+1):
         waiting += step(p,g,image,args,rng,1/(args.batch if args.hard else args.accumulate),places,totals) or 0
         if i%args.accumulate==0:
             sched.step()                        # By screens read, so the rate still falls to the end
@@ -196,6 +245,8 @@ def train(args):
         if i%100==0 or i==len(rows):
             places.save()
             torch.save(state_of(p,screen=i),folder/"last.pt")
+        if args.exam and (i%args.exam==0 or i==len(rows)):
+            quiz(i)
         if args.check and (i%args.check==0 or i==len(rows)):
             test(i)
     print("DONE",args.name,flush=True)
@@ -242,6 +293,8 @@ if __name__=="__main__":
     a.add_argument("--deep-lr",type=float,default=2e-5)
     a.add_argument("--sight",type=int,default=0,help="rank of close-up branches inside the image encoder")
     a.add_argument("--sight-lr",type=float,default=3e-5)
+    a.add_argument("--exam",type=int,default=0,help="a one-minute fixed test every this many screens")
+    a.add_argument("--resume",help="continue from this save; --init stays the starting model")
     a.add_argument("--hold",type=int,default=24)
     a.add_argument("--seed",type=int,default=23)
     a.add_argument("--hard",type=float,default=0,help="learn only from clicks whose chance to land is below this")
