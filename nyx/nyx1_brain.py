@@ -70,6 +70,9 @@ SHOWN = [
      "SCREEN NOW (tables.test/ok):\nBooked. Your code is KR-82\n\nCONTROLS:\n1 Link:All tables\n2 Btn:Print", 'done "Table 4 is booked for 19:30. The code is KR-82."'),
     ("REQUEST: Which of my two parcels arrives first?\n\nSCREEN NOW (post.test/list):\nYour parcels\nLamp\nBooks\n\nCONTROLS:\n1 Link:Help\n2 Link:Lamp\n3 Link:Books",
      "c2"),
+    ("REQUEST: Start over and reach level 5 in this maze.\n\nDONE SO FAR:\n1. click Btn:Start over -> worked, now: Really start over?\n"
+     "2. click Btn:Yes -> worked, now: closed: Really start over?\n\nSCREEN NOW (maze.test):\nLevel 1\n\nCONTROLS:\n1 Btn:Start over\n2 Link:Help",
+     "k right right down down right down right right"),
 ]
 
 
@@ -249,7 +252,8 @@ def parse(text: str) -> tuple[str, dict[str, Any]] | None:
 
 
 def _names(listing: str) -> list[str]:
-    return [x.strip() for x in listing.removeprefix("Visible controls:").split(", ") if x.strip()]
+    listing = re.sub(r"OPEN ON TOP \([^)]*\):", "", listing.replace("Visible controls:", "")).replace("|| BEHIND IT:", ", ")
+    return [x.strip() for x in listing.split(", ") if x.strip()]
 
 
 def _step(s: dict[str, Any]) -> str:
@@ -260,7 +264,8 @@ def _step(s: dict[str, Any]) -> str:
 class Session:
     """The part of a Gemini Live session that v2_stream uses."""
     brain = NAME
-    HIDE = re.compile(r"^(Tab search|You|Chrome|Doc:|view_\d+$|Btn:(Minimize|Maximize|Close|Reload|You|Chrome|Tab search|"
+    HIDE = re.compile(r"^(Tab search|You|Chrome|Doc:|view_\d+$|Btn:(Minimize|Maximize|Restore|Close|Reload|You|Chrome|Tab search|Tab groups|Extensions|Open Gemini in Chrome|"
+                      r"Menu containing hidden bookmarks|Install .*|"
                       r"Bookmark this tab|View site information)$)")
 
     def __init__(self, goal: str, log: Any = print) -> None:
@@ -331,11 +336,16 @@ class Session:
         # "Link:Cart (2)" is new where "Link:Cart (0)" was: often the only sign that it worked.
         came = [c for c in self.controls if c not in were and re.search(r"\(\d+\)|^(Btn|Link|Tab):", c)][:4] + came if were else came
         came = [c for c in came if not c.startswith("Address and search bar")]
+        left = [str(x) for x in (change.get("disappeared") or () if isinstance(change, dict) else ()) if not self.HIDE.match(str(x))]
+        if not came and left:                               # a dialog that closed is the sign that its button worked
+            came = ["closed: " + "; ".join(left)[:140]]
+        if what.startswith("key ") and not came and str(r.get("status", "")) in ("", "no_evidence"):
+            ok, came = True, ["keys pressed, the picture shows the result"]      # a board is drawn, it has no text to compare
         cursor = re.match(r"blinking in '(.+?)'", str(r.get("text_cursor") or ""))
         if cursor and "type" not in what:
             came.append(f"the cursor is in {cursor[1]}, type now")
         self.did.append(f"{what} -> " + ((f"worked, now: {'; '.join(came)[:220]}" if came else "nothing new appeared") if ok else
-                                         "DID NOT WORK: " + str(r.get("message") or r.get("reason") or r.get("status") or "")[:200]))
+                                         "DID NOT WORK: " + str(r.get("message") or r.get("reason") or r.get("status") or "")[:320]))
         for k in ("goal", "done_so_far", "window_when_asked", "next", "screen", "steps", "ok", "text_cursor", "focused_now",
                   "other_tabs_last_read", "grid_on_screen"):
             r.pop(k, None)
