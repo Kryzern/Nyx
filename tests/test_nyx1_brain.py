@@ -98,6 +98,24 @@ class Memory(unittest.TestCase):
         s.result("act", {"ok": True, "screen_text_now": ["SCORE | 132"]})
         self.assertTrue(asyncio.run(s.reached()))
 
+    def test_his_own_answer(self):
+        s = Session("play this game with rare answers", lambda *_: None)
+        s.screen = ["PROMPT 1 OF 7", "whales dive this deep", "Name a river", "rarer answers sink deeper"]
+        s.post = lambda body: "OBVIOUS: Nile, Amazon\nRARE: Nile, Okavango, Lena"
+        got = ("act", {"steps": [{"op": "click", "target_label": "Edit:Your answer"}, {"op": "type", "text": "whales dive this deep"}]})
+        self.assertEqual(s.own_answer(got)["text"], "whales dive this deep")
+        self.assertEqual(s.think_up(), "Okavango")
+        s.tried.add("okavango")
+        self.assertEqual(s.think_up(), "Lena")
+        s.goal = "send my address to Tom"
+        self.assertIsNone(s.own_answer(got))                                 # a form keeps what the pages say
+
+    def test_a_refused_text_is_not_sent_again(self):
+        s = Session("play")
+        s.screen = ['"the sun sets here": no echo. try again']
+        self.assertTrue(s.failed([{"op": "type", "text": "the sun sets here"}]))
+        self.assertFalse(s.failed([{"op": "type", "text": "Okavango"}]))
+
     def test_the_last_check_agrees(self):
         _won["g"] = time.monotonic()
         self.assertTrue(asyncio.run(check("g", None, ""))["done"])

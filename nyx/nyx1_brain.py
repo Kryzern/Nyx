@@ -59,7 +59,10 @@ done "<answer>" when every part is finished, or when you can answer the question
 Rules:
 - Send every step you already know in one answer. A step that opens a new page comes last, because the numbers change.
 - Compare the REQUEST with DONE SO FAR, part by part. Never repeat what worked. If a step changed nothing, do something else.
-- Use only numbers from CONTROLS and exact values from the request or the pages. If you need more facts, open the page that has them.
+- Facts about the user's own things (orders, mails, prices) come from the pages, exactly as written. Open the page that has them.
+- When the screen asks YOU something (a quiz, a word game, "name a ..."), answer from your own knowledge: one real answer to that
+  question, typed and submitted. Never type other words that stand on the screen. If it is not accepted, give a different one.
+- Fill each field once per answer.
 - For a website, fill the address bar and press enter. In a game send 8 moves at a time until the picture shows what was asked."""
 SHOWN = [
     ("REQUEST: Book table 4 for Lena Voss at 19:30 and tell me the booking code.\n\nDONE SO FAR:\n1. click Link:Table 4 -> worked, now: Book this table"
@@ -73,6 +76,9 @@ SHOWN = [
     ("REQUEST: Start over and reach level 5 in this maze.\n\nDONE SO FAR:\n1. click Btn:Start over -> worked, now: Really start over?\n"
      "2. click Btn:Yes -> worked, now: closed: Really start over?\n\nSCREEN NOW (maze.test):\nLevel 1\n\nCONTROLS:\n1 Btn:Start over\n2 Link:Help",
      "k right right down down right down right right"),
+    ("REQUEST: Play this word game and give rare answers.\n\nDONE SO FAR:\n1. click Btn:Play -> worked, now: Name a river; Go deep!\n"
+     "2. click Edit:Answer; type Nile; click Btn:Send -> worked, now: Nile: too common\n\nSCREEN NOW (words.test):\nName a river\nGo deep!\n"
+     "Nile: too common\nTime 14\nAnswer = \"Nile\"\n\nCONTROLS:\n1 Edit:Answer\n2 Btn:Send", 'c1 "Okavango"\nc2'),
 ]
 
 
@@ -159,6 +165,7 @@ _LINE = re.compile(r"""^\s*(?:[-*]\s*)?(?:(?P<op>[cdr])\s?(?P<n>\d+)|g\s?(?P<a>\
 def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | None:
     """His one-line commands as Nyx's own calls. A number that is not on the list stops there: never guess a control."""
     steps: list[dict[str, Any]] = []
+    filled: set[str] = set()
     name = lambda n: controls[int(n) - 1] if 0 < int(n) <= len(controls) else None
     text = re.sub(r"^\s*Commands:\s*", "", text)
     if re.match(r"\s*(k|key)\s", text):                    # "k down k down" or "key down; key up": the k is not a key
@@ -190,6 +197,9 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
             label = name(m["n"])
             if label is None:
                 break
+            if said and m["op"].lower() == "c" and label in filled:
+                continue                                    # a second text for the same field would only wipe the first
+            filled.add(label if said else "")
             steps.append({"op": {"c": "click", "d": "double", "r": "right"}[m["op"].lower()], "target_label": label})
             if said and m["op"].lower() == "c":
                 steps.append({"op": "click", "target_label": f"Item:{said}"} if label.startswith("Cmb:") else {"op": "type", "text": said})
@@ -279,6 +289,8 @@ class Session:
         self.earlier: dict[str, str] = {}                   # page address -> what it said
         self.last, self.notes, self.past = "", [], ""
         self.open: tuple[str, str] | None = None            # the call that waits for its result
+        self.ideas: dict[str, list[str]] = {}
+        self.tried: set[str] = set()                        # answers he gave in a quiz
         self.board, self.listed, self.turns, self.grid, self.moved = False, [], 0, "", False
         self.wake, self.n, self.misses = asyncio.Event(), 0, 0
 
@@ -333,6 +345,8 @@ class Session:
         self.board = "grid_on_screen" in r
         self.grid = str(r.get("grid_on_screen") or (self.grid if (self.open or ("", ""))[1].startswith("key ") else ""))
         what = self.open[1] if self.open else name
+        if r.get("status") == "already_filled":             # typing it again is not a step forward
+            r["ok"], r["message"] = False, "that text is already in the field; press the button that sends it, or type another text"
         ok = r.get("ok") is not False and not str(r.get("status", "")).startswith(("refused", "repeat", "not_"))
         change = r.pop("text_changed", None) or {}
         if isinstance(change, str) and change.startswith("no visible"):
@@ -399,6 +413,48 @@ class Session:
                 *([m for q, a in SHOWN for m in ({"role": "user", "content": q + "\n\n" + q.split("\n")[0].replace("REQUEST", "REQUEST again") + "\nCommands:"}, {"role": "assistant", "content": a})] if SHORT else []),
                 {"role": "user", "content": "\n\n".join(part)}]
 
+    def own_answer(self, got: tuple[str, dict[str, Any]] | None) -> dict[str, Any] | None:
+        """The step that types an answer he has to come up with himself: in a quiz or word game, not in a form or a search."""
+        if not got or got[0] != "act" or not QUIZ.search(self.goal):
+            return None
+        steps = got[1]["steps"]
+        for i, s in enumerate(steps):
+            field = str(steps[i - 1].get("target_label") or "") if i else ""
+            if s.get("op") == "type" and (not field or field.startswith("Edit:")) and not re.search(r"address|search|name\b|mail", field, re.I):
+                return s
+        return None
+
+    def think_up(self) -> str:
+        """Away from the clutter: what is asked, then answers from his own knowledge. The first one he has not tried."""
+        lines = [t for t in self.said(self.screen) if len(t) > 3 and "collapsed:" not in t and not re.match(r"Your answer\b", t)]
+        asks = [t for t in dict.fromkeys(lines) if ASKS.match(t)]
+        talk = lambda words, most, heat: self.post({"messages": [{"role": "user", "content": words}], "most": most, "heat": heat})
+        asked = asks[0] if asks else talk("Lines on a game screen:\n" + "\n".join(lines[:60]) + "\n\nWhich line is the question or task the player "
+                                          "must answer now? Copy that line only.", 40, 0.).strip().splitlines()[0]
+        fresh = lambda: next((t for t in self.ideas.get(asked, []) if t.lower() not in self.tried), "")
+        if not fresh():
+            rare = bool(re.search(r"\b(rare|rarer|obscure|niche|unusual|unique|uncommon)\b", self.goal + " " + " ".join(lines), re.I))
+            said = talk(f"Quiz question: {asked}\nAlready used: {', '.join(sorted(self.tried)) or 'none'}\nEvery answer must be real and correct for this "
+                        "question and short, the way a player types it.\n" + (
+                        "First line: OBVIOUS: and the 5 answers most people give, separated by commas.\nSecond line: RARE: and 6 correct answers that "
+                        "few people think of, none of them from the first line, separated by commas." if rare else
+                        "One line: RARE: and 6 correct answers, separated by commas."), 150, 0. if not self.tried else .4)
+            m = re.search(r"RARE:\s*(.+)", said)
+            plain = {t.strip().lower() for t in (re.search(r"OBVIOUS:\s*(.+)", said) or ["", ""])[1].split(",")}
+            self.ideas[asked] = [t for t in (re.sub(r"\s*\(.*?\)|[.*\"]", "", x).strip() for x in (m[1] if m else "").split(","))
+                                 if 1 < len(t) < 60 and t.lower() not in plain]
+            self.log(f"[nyx-1 brain] asked: {asked[:80]!r}; thought of {self.ideas[asked]}")
+        return fresh()
+
+    def failed(self, steps: list[dict[str, Any]]) -> bool:
+        """Would this do again what just changed nothing, or type a text the page already turned down?"""
+        what = "; ".join(map(_step, steps))
+        if any(d.startswith(what + " -> ") and ("nothing new" in d or "DID NOT WORK" in d) for d in self.did[-3:]):
+            return True
+        no = " ".join(self.said(self.screen)).lower()
+        return any(s.get("op") == "type" and len(t := str(s.get("text") or "").lower()) > 2 and
+                   re.search(re.escape(t) + r"\W{0,4}\s*(?:no echo|not accepted|not valid|invalid|already|too common|wrong|incorrect)", no) for s in steps)
+
     def playing(self) -> bool:
         return bool(self.did) and self.did[-1].startswith("k ") and set(self.did[-1].split(" -> ")[0].split()[1:]) <= ARROWS
 
@@ -440,6 +496,11 @@ class Session:
         im.save(out, "JPEG", quality=88)
         return base64.b64encode(out.getvalue()).decode()
 
+    @staticmethod
+    def post(body: dict[str, Any]) -> str:
+        with urllib.request.urlopen(urllib.request.Request(f"{nyx1_eye.URL}/say", json.dumps(body).encode()), timeout=30) as r:
+            return re.sub(r"<think>.*?</think>\s*", "", r.read().decode("utf8", "replace"), flags=re.S).strip()
+
     def ask(self, heat: float) -> str:
         body = json.dumps({"messages": self.prompt(), "image": self.picture() if self.needs_eyes() else None,
                            "tools": None if SHORT else TOOLS, "most": 260 if SHORT else 420, "heat": heat}).encode()
@@ -449,6 +510,10 @@ class Session:
                 raw += chunk
                 if SHORT and re.match(rb"\s*k(ey)?\s", raw) and len(raw.split()) > 18:
                     break                                   # eight moves are in; closing the line stops him
+                rows = raw.split(b"\n")[:-1]
+                if SHORT and len(rows) != len(set(rows)):
+                    raw = b"\n".join(dict.fromkeys(rows))
+                    break                                   # he repeats himself
             return raw.decode("utf8", "replace")
 
     # What Nyx reads -------------------------------------------------------------------------------------------------
@@ -467,6 +532,21 @@ class Session:
             got = (parse_short(text, self.listed) if SHORT else None) or parse(text)
             text = re.sub(r"<think>.*?</think>\s*", "", text, flags=re.S)
             thought = re.split(r"<tool_call>|<function=|\{", text, maxsplit=1)[0].strip()
+            mine = self.own_answer(got) if SHORT else None
+            if mine is not None:
+                better = await asyncio.to_thread(self.think_up)
+                if better:
+                    mine["text"] = better
+                    self.tried.add(better.lower())
+            self.stuck = getattr(self, "stuck", 0)
+            if SHORT and got and got[0] == "act" and self.failed(got[1]["steps"]) and self.stuck < 3:
+                self.stuck += 1
+                self.misses = max(1, self.misses)           # .5 of freedom, and a picture
+                self.notes = [f"'{'; '.join(map(_step, got[1]['steps']))[:160]}' was already tried and did not help. Do something different."]
+                self.log(f"[nyx-1 brain] {took} ms | same as before, asking again")
+                self.wake.set()
+                continue
+            self.stuck = 0
             self.log(f"[nyx-1 brain] {took} ms | {(thought if got else text)[:300]!r}")
             if (run := runlog.current()) is not None:
                 run.event("nyx1", ms=took, wrote=text[:2000], read=self.prompt()[-1]["content"][:20000])
@@ -495,6 +575,8 @@ def look(frame: bytes | None, words: str, most: int = 60) -> str:
         return re.sub(r"<think>.*?</think>\s*", "", r.read().decode("utf8", "replace"), flags=re.S).strip()
 
 
+QUIZ = re.compile(r"\b(play|game|quiz|trivia|answers?|guess|riddle|puzzle)\b", re.I)
+ASKS = re.compile(r"(?:name|give|list|type|enter|think of|find)\s+(?:a|an|any|one|something|the)\b|(?:what|which|who|where|when|how)\b.*\?\s*$", re.I)
 _COUNTER = r"(score|points?|level|coins?|round|wave|stage|streak|kills|lines)"
 
 
