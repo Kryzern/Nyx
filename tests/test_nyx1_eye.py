@@ -69,6 +69,14 @@ class EyeTests(unittest.TestCase):
         FakeModel.answer = dict(x=40, y=60, sure=.3, ms=1)
         self.assertIsNone(nyx1_eye.point(1, "the spray can"))
 
+    def test_a_long_jump_from_geminis_point_needs_more_certainty(self):
+        FakeModel.answer = dict(x=40, y=60, sure=.75, ms=1)
+        self.assertEqual(nyx1_eye.point(1, "the spray can", (600, 400)), (540, 360))
+        self.assertEqual(nyx1_eye.point(1, "the spray can", (545, 356)), (545, 356))
+        self.assertIsNone(nyx1_eye.point(1, "the spray can", (850, 400)))
+        FakeModel.answer["sure"] = .95
+        self.assertEqual(nyx1_eye.point(1, "the spray can", (850, 400)), (540, 360))
+
     def test_off_asks_nothing(self):
         with mock.patch.dict(os.environ, {"SLIP_NYX1": "0"}):
             self.assertIsNone(nyx1_eye.point(1, "the spray can"))

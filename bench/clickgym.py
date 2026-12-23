@@ -103,7 +103,7 @@ def main() -> int:
                            first_hit=bool(first and first["hit"]), any_hit=any(c["hit"] for c in clicks),
                            first_dist=first["dist"] if first else None, n_clicks=len(clicks),
                            wall_s=run["wall_s"], calls=run["calls"], status=run["status"], think_ms=run["think_ms"],
-                           log=run["log"][-6:], scr=gym.get("scr"), target=gym.get("target"),
+                           log=run["log"][-10:], scr=gym.get("scr"), target=gym.get("target"),
                            clicks=clicks)
                 rows.append(row)
                 with OUT.open("a", encoding="utf-8") as f:

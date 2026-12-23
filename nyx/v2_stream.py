@@ -109,7 +109,7 @@ if nyx1_eye.on():
     STREAM_INSTRUCTION += (
         " When the thing to click has NO name in 'Visible controls' (an icon or a drawing), still fill target_label: "
         "describe it in a few plain words, what it is and what it looks like ('the eraser tool, a pink block'), and "
-        "give x,y as well. A second pair of eyes then finds the exact spot from your words.")
+        "always give x,y as well, exactly on it, as carefully as if there were no name.")
 
 
 _STEP_FIELDS = {

@@ -886,13 +886,14 @@ class ClosedLoopAgent:
                     resolved_uniquely = True
                 elif pt is not None:
                     _, clean_label = self._split_role_label(spec.target_label)
-                    pt = snap_uia_candidate(pt, clean_label, candidates)
                     if nyx1_eye.on() and root and not resolve_err:
-                        # It described something with no name and gave a rough point: nyx-1 finds the exact one.
-                        seen = nyx1_eye.point(root, clean_label)
+                        # It described something with no name and gave its own point: nyx-1 looks for the exact one.
+                        seen = nyx1_eye.point(root, clean_label, pt)
                         if seen is not None:
                             pt, resolved_uniquely = seen, True
                         described = seen is None and not strict
+                    if not described and not resolved_uniquely:
+                        pt = snap_uia_candidate(pt, clean_label, candidates)
             if pt is None and not spec.target_label and root:
                 # Game view: a click with no point means "at the crosshair" (window centre).
                 try:

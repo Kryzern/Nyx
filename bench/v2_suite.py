@@ -193,7 +193,7 @@ def run_stream(goal: str, hwnd: int, rect, *, max_steps: int = 20, timeout: floa
                 calls=len(calls) or int(summary.get("calls") or 0), answer=summary.get("answer") or summary.get("summary") or "",
                 think_ms=summary.get("think_ms_median"), traceback=tb, halt_source=summary.get("halt_source"),
                 halt_detail=summary.get("halt_detail"),
-                log=[l[:1500] for l in out.splitlines() if l.startswith(("[call", "[done", "[focus", "target", "Traceback", "[tokens]", "[result-size]", "[timing]", "[human-check]", "[memory]", "[grid]", "[field]", "[toggle]", "[reconnect]", "[resume]", "[planner]", "[haiku]", "[mcp", "[filled]", "[focuswait]", "[pick]", "[voice]", "[addr]", "[commit]", "[answer]", "[close]", "[cart]", "[wipe]"))
+                log=[l[:1500] for l in out.splitlines() if l.startswith(("[call", "[done", "[focus", "target", "Traceback", "[tokens]", "[result-size]", "[timing]", "[human-check]", "[memory]", "[grid]", "[field]", "[toggle]", "[reconnect]", "[resume]", "[planner]", "[haiku]", "[mcp", "[filled]", "[focuswait]", "[pick]", "[nyx-1]", "[voice]", "[addr]", "[commit]", "[answer]", "[close]", "[cart]", "[wipe]"))
                      or "Error" in l][-120:])
 
 

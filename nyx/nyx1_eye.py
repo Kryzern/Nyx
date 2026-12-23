@@ -22,6 +22,9 @@ RESULTS = Path(__file__).resolve().parents[1] / "results"
 HOW = RESULTS / "nyx1.json"         # {"command": [python, script]}: only on a PC that has the model
 URL = os.environ.get("SLIP_NYX1_URL", "http://127.0.0.1:8799")
 SURE = float(os.environ.get("SLIP_NYX1_SURE", "0.6"))
+SURE_FAR = float(os.environ.get("SLIP_NYX1_SURE_FAR", "0.9"))   # to overrule Gemini's point by more than NEAR
+SAME = 8                        # pixels: they mean the same thing, and Gemini's point is the finer one
+NEAR = 160                      # pixels: Gemini's usual slip is to the icon next door
 _away_until = 0.0
 last: dict = {}                 # the newest answer, for the run log
 
@@ -52,8 +55,8 @@ def ask(bgra: bytes, w: int, h: int, words: str, timeout: float = 5.0) -> dict:
         return json.load(r)
 
 
-def point(root: int, words: str) -> tuple[int, int] | None:
-    """Screen point of what `words` describe inside the window, or None."""
+def point(root: int, words: str, rough: tuple[int, int] | None = None) -> tuple[int, int] | None:
+    """Screen point of what `words` describe inside the window, or None. `rough` is where Gemini pointed."""
     global _away_until
     words = " ".join((words or "").split())
     if not on() or not words or len(words) > 200 or time.monotonic() < _away_until:
@@ -80,11 +83,13 @@ def point(root: int, words: str) -> tuple[int, int] | None:
         return None
     last.clear()
     last.update(got, say=words)
-    print(f"[nyx-1] {words!r} -> ({got.get('x', 0):.0f}, {got.get('y', 0):.0f}) sure {got.get('sure')} in {got.get('ms')} ms",
-          flush=True)
-    if got.get("sure", 0) < SURE:
+    print(f"[nyx-1] {words!r} -> ({l + got.get('x', 0):.0f}, {t + got.get('y', 0):.0f}) sure {got.get('sure')} in "
+          f"{got.get('ms')} ms; Gemini pointed at {rough}", flush=True)
+    spot = l + round(got["x"]), t + round(got["y"])
+    apart = 0 if rough is None else max(abs(spot[0] - rough[0]), abs(spot[1] - rough[1]))
+    if got.get("sure", 0) < (SURE_FAR if apart > NEAR else SURE):
         return None
-    return l + round(got["x"]), t + round(got["y"])
+    return rough if rough is not None and apart <= SAME else spot
 
 
 def start() -> int:
