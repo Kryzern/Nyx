@@ -106,6 +106,10 @@ def search(hwnd: int, text: str, limit: int = 12) -> dict[str, Any]:
         hits.sort(key=lambda h: (chrome(h[1]), -round(h[0] * 4), h[3]))      # 0.25-wide score buckets
     else:
         hits.sort(key=lambda h: -h[0])
+    if os.environ.get("SLIP_INNER_CONTROL", "1") != "0":
+        # A table cell is named after the link or button in it: one entry, the one that can be clicked.
+        inner = {h[1].split(":", 1)[1] for h in hits if h[1].startswith(("Btn:", "Link:", "Chk:", "Rad:", "Cmb:", "Edit:"))}
+        hits = [h for h in hits if not (h[1].startswith("Cell:") and h[1][5:] in inner)]
     out = [h[1] for h in hits[:limit]]
     res: dict[str, Any] = {"ok": bool(out), "status": "found" if out else "not_found", "matches": out}
     if hits and os.environ.get("SLIP_FIND_SCROLL", "1") != "0":

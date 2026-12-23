@@ -49,6 +49,29 @@ def combo_value(el: Any) -> str:
 
 def select_option(root: int, combo: str, option: str, timeout: float = 2.0) -> tuple[bool, str]:
     """(ok, value now). combo/option are names without role prefixes."""
+    try:
+        ok, now = _select_option(root, combo, option, timeout)
+    except Exception:
+        ok, now = False, ""
+    if ok or os.environ.get("SLIP_PICK_REDRAW", "1") == "0":
+        return ok, now
+    # 12-23 shop: choosing a sort order redrew the page, so the box we held was gone and a pick that
+    # had worked was reported as failed (and clicked again, on something else). Look at the new box.
+    for _ in range(4):
+        time.sleep(0.12)
+        try:
+            lib, auto = _auto()
+            found = auto.ElementFromHandle(root).FindAll(4, auto.CreatePropertyCondition(30003, 50003))
+            for i in range(found.Length):
+                el = found.GetElement(i)
+                if _norm(el.CurrentName) == _norm(combo) and _norm(combo_value(el)) == _norm(option):
+                    return True, combo_value(el)
+        except Exception:
+            pass
+    return ok, now
+
+
+def _select_option(root: int, combo: str, option: str, timeout: float) -> tuple[bool, str]:
     lib, auto = _auto()
     want_c, want_o = _norm(combo), _norm(option)
     cond = auto.CreatePropertyCondition(30003, 50003)            # ComboBox

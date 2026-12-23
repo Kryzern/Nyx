@@ -809,6 +809,9 @@ def _in_web_form(auto: Any, el: Any) -> bool:
     try:
         walker = auto.ControlViewWalker
         node, hops = walker.GetParentElement(el), 0
+        if (node is not None and node.CurrentControlType == 50029 and os.environ.get("SLIP_GRID_PENDING", "1") != "0"
+                and re.search(r"\bcell\b|^[A-Z]{1,2}\d+$", el.CurrentName or "", re.I)):
+            return False                    # a spreadsheet: what is typed in a cell counts once it is entered
         while node is not None and hops < 30:
             if node.CurrentControlType == 50030:
                 edits = node.FindAll(4, auto.CreatePropertyCondition(30003, 50004))
@@ -1306,10 +1309,18 @@ def dedupe_nested(cands: Sequence[Any]) -> tuple[Any, ...]:
 
     Live: Explorer's New > Folder menu item and the text label inside it were both listed
     as "Folder", so every click on it was refused as ambiguous. The enclosing one is the
-    clickable control. Same-named controls side by side stay (still ambiguous, refused)."""
+    clickable control. Same-named controls side by side stay (still ambiguous, refused).
+
+    12-23 long tasks: a web table is the other way round. The cell is named after the link or button in it,
+    and only the inner one does anything; the middle of the wide cell was clicked instead, again and again."""
     def inside(a, b) -> bool:
         return (a.bounds != b.bounds and b.bounds[0] <= a.bounds[0] and b.bounds[1] <= a.bounds[1]
                 and a.bounds[2] <= b.bounds[2] and a.bounds[3] <= b.bounds[3])
+    if os.environ.get("SLIP_INNER_CONTROL", "1") != "0":
+        works = {"50000", "50002", "50003", "50005", "50013", "50031"}      # button, box, dropdown, link, radio, split button
+        live = [c for c in cands if str(c.control_type) in works and (c.label or "").strip()]
+        cands = [c for c in cands if not (str(c.control_type) in ("50029", "50025", "50026", "50020") and any(
+            inside(i, c) and i.label.strip().casefold() == (c.label or "").strip().casefold() for i in live))]
     out = []
     for c in cands:
         key = (c.label or "").strip().casefold()
@@ -1905,6 +1916,27 @@ def dedupe_pending_typing(actions, pending: str) -> tuple[tuple[Any, ...], bool]
     if not drop:
         return acts, False
     return tuple(a for i, a in enumerate(acts) if i not in drop), True
+
+
+def sent_fields(actions, held: dict | None = None) -> set[str]:
+    """Names of fields this act typed into and then sent off with a button or Enter. They empty themselves
+    (12-23 mail: 'Reply' was blank because it had been sent, done was refused, and it went out twice).
+    held: what was typed and not sent yet. An act runs in parts, so the button can come in a later one."""
+    held = {} if held is None else held
+    field, typed, out = held.get("field", ""), held.setdefault("typed", set()), set()
+    for a in actions:
+        label = (getattr(a, "target_label", None) or "").strip()
+        if a.op == "click" and label.startswith(("Edit:", "Doc:")):
+            field = label.split(":", 1)[1].strip().lower()
+        elif a.op == "type" and field and (a.text or "").strip():
+            typed.add(field)
+        elif (a.op == "click" and label.startswith("Btn:")) or (
+                a.op == "key" and (a.keys or "").strip().lower() in ("enter", "return", "ctrl+enter")):
+            out |= typed
+            typed.clear()
+            field = ""
+    held["field"] = field
+    return out
 
 
 def pending_typing(actions, results) -> str:
@@ -4328,6 +4360,10 @@ class StreamAgent:
         self._acting = False
         self._spec_done = None
         self._pending_typed = ""
+        self._sent_fields = set()
+        self._typed_fields = {}
+        self._save_watch = None
+        self._sent_forms = None
         self._opened_hosts = set()
         self._new_tabs = 0
         self._stale_task = False
@@ -5146,8 +5182,10 @@ class StreamAgent:
                 if not actions:
                     note = self._picked_note
                     self._picked_note = None
+                    now_ = self._viewport_text()
                     return {"ok": True, "status": "advanced", "picked": note,
-                            "screen_text_now": self._viewport_text()}, f"pick {note}"
+                            **self._saves().after(str(self.goal or ""), (), note, (), now_, getattr(self, "_last_listing", "")),
+                            "screen_text_now": now_}, f"pick {note}"
             last = actions[-1] if actions else None
             self._open_cmb = (str(last.target_label)[4:] if last is not None and last.op == "click"
                               and str(last.target_label or "").lower().startswith("cmb:") else None)
@@ -5750,6 +5788,10 @@ class StreamAgent:
             if grid_notes:
                 self._clicked_on = [f"{h} ({g})" if g else h for h, g in
                                     zip(self._clicked_on, grid_notes + [""] * len(self._clicked_on))]
+        if twice := self._forms().refuse(str(self.goal or ""), actions):
+            self.log(f"[page] {twice}")
+            return {"ok": False, "status": "already_sent", "message": twice,
+                    "screen_text_now": self._viewport_text(), **self._anchor()}, "same form refused"
         self._page_before = (await asyncio.to_thread(visible_text, self.root))[:80] if (
             browser and actions and changes_view(actions[-1])
             and not getattr(self, "_board_paste", False)) else None
@@ -6121,13 +6163,23 @@ class StreamAgent:
             else:
                 self._dead_key_acts = 0
         boxes = checkbox_changes(text_before, text_now) if os.environ.get("SLIP_CHECKBOX_NOTE", "1") != "0" else None
+        import page_notes
+        sent_now = sent_fields(actions, self.__dict__.setdefault("_typed_fields", {})) if ok else set()
+        self.__dict__.setdefault("_sent_fields", set()).update(sent_now)
+        page_facts = self._saves().after(str(self.goal or ""), actions, picked_note or "", text_before, text_now, listing)
+        self._last_listing = listing
+        if sent_note := page_notes.form_sent(actions, sent_now, text_now):
+            page_facts["form_sent"] = sent_note
+            self._forms().add(actions, changed["appeared"])
+        if page_facts:
+            self.log(f"[page] {'; '.join(page_facts)}")
         unsubmitted = pending_typing(actions, results)
         if unsubmitted:
             self._pending_typed = next((a.text.strip() for a in reversed(actions)
                                         if a.op == "type" and (a.text or "").strip()), "")
         elif any(a.op == "key" and (a.keys or "").strip().casefold() in ("enter", "return") for a in actions):
             self._pending_typed = ""
-        return {"ok": ok, "steps": per_step, **failure, **({"keys_no_effect": dead_keys} if dead_keys else {}),
+        return {"ok": ok, "steps": per_step, **failure, **page_facts, **({"keys_no_effect": dead_keys} if dead_keys else {}),
                 **({"checkboxes": boxes} if boxes else {}),
                 **({"tip": "To reach a section of a long page (comments, reviews, specs, answers), call find "
                            "with its heading instead of scrolling: it scrolls there and returns the text under "
@@ -6271,9 +6323,12 @@ class StreamAgent:
                 # Collapsed sections (12-17: GitHub release "Assets" stayed shut; ctrl+f cannot
                 # find text inside it, so the model searched blind for 20 calls).
                 kinds = auto.CreateOrCondition(kinds, auto.CreatePropertyCondition(30070, 0))
+            cards = os.environ.get("SLIP_CARD_TEXT", "1") != "0"
+            if cards:
+                kinds = auto.CreateOrCondition(kinds, auto.CreatePropertyCondition(30003, 50005))   # titles of cards
             cond = auto.CreateAndCondition(kinds, auto.CreatePropertyCondition(30022, False))
             found = auto.ElementFromHandle(self.root).FindAll(4, cond)
-            rows = []
+            rows, links = [], []
             for i in range(min(found.Length, 1500)):
                 el = found.GetElement(i)
                 name = (el.CurrentName or "").strip()
@@ -6281,17 +6336,21 @@ class StreamAgent:
                 if not (l <= rc.left < r and t_ <= rc.top < b and rc.right > rc.left):
                     continue
                 kind = el.CurrentControlType
+                if kind == 50005 and cards:
+                    if name:
+                        links.append((rc.top, rc.left, rc.bottom, rc.right, name[:100], kind))
+                    continue
                 if folds and kind not in (50003, 50011, 50020, 50029) and name and len(name) < 60:
                     try:
                         if el.GetCurrentPropertyValue(30070) == 0:
-                            rows.append((rc.top // 8, rc.left, f"{name} (collapsed: click to open)"))
+                            rows.append((rc.top, rc.left, rc.bottom, rc.right, f"{name} (collapsed: click to open)", kind))
                             continue
                     except Exception:
                         pass
                 if fields and kind in (50004, 50003, 50002, 50013, 50000):
                     name = _field_reading(el, kind, name)
                 if name:
-                    rows.append((rc.top // 8, rc.left, name))
+                    rows.append((rc.top, rc.left, rc.bottom, rc.right, name, kind))
             out, used = [], 0
             wide = os.environ.get("SLIP_WIDE_TEXT", "1") != "0"
             if wide:
@@ -6299,9 +6358,15 @@ class StreamAgent:
                 # three long product names, before any MacBook, and the model picked the wrong
                 # one. Read more, and cut spec-soup names so more items fit.
                 budget = max(budget, int(os.environ.get("SLIP_TEXT_BUDGET", "4500")))
-            for _, _, name in sorted(set(rows)):
-                if wide and len(name) > 110 and not name.startswith("Address and search bar"):
-                    name = name[:100].rstrip() + "\u2026"
+            if wide:
+                rows = [(*x[:4], x[4][:100].rstrip() + "\u2026", x[5]) if len(x[4]) > 110 and not
+                        x[4].startswith("Address and search bar") else x for x in rows]
+            if cards:
+                import page_text
+                names = page_text.read(rows, links)
+            else:
+                names = [x[2] for x in sorted({(x[0] // 8, x[1], x[4]) for x in rows})]
+            for name in names:
                 if used + len(name) > budget:
                     break
                 out.append(name)
@@ -6343,6 +6408,18 @@ class StreamAgent:
             pass
         return False
 
+    def _forms(self):
+        import page_notes
+        if getattr(self, "_sent_forms", None) is None:
+            self._sent_forms = page_notes.SentForms()
+        return self._sent_forms
+
+    def _saves(self):
+        import page_notes
+        if getattr(self, "_save_watch", None) is None:
+            self._save_watch = page_notes.SaveWatch()
+        return self._save_watch
+
     def _empty_named_fields(self) -> list[str]:
         """Visible Edit/ComboBox fields that are empty and whose name the request uses."""
         try:
@@ -6363,6 +6440,8 @@ class StreamAgent:
                     continue
                 words = set(re.findall(r"[a-z]{3,}", name.lower())) - {"the", "and", "your", "enter", "field"}
                 if not words or not words <= req_words:
+                    continue
+                if name.lower() in self.__dict__.get("_sent_fields", ()) and os.environ.get("SLIP_SENT_FIELDS", "1") != "0":
                     continue
                 value = el.GetCurrentPropertyValue(30045)
                 if isinstance(value, str) and not value.strip():
@@ -7595,6 +7674,12 @@ class StreamAgent:
                                         self.log(f"[answer] bounced: {why}")
                                         self._last_activity = time.perf_counter()
                                         continue
+                                unsaved = "" if self._overridden() else self._saves().at_done()
+                                if unsaved:
+                                    await self._respond(call, {"ok": False, "status": "not_saved", "message": unsaved})
+                                    self.log(f"[done?] refused: {unsaved}")
+                                    self._last_activity = time.perf_counter()
+                                    continue
                                 empty = self._empty_named_fields() if (
                                     os.environ.get("SLIP_EMPTY_FIELDS", "1") != "0"
                                     and not getattr(self, "_empty_bounced", False)

@@ -810,6 +810,15 @@ class ClosedLoopAgent:
                 matches = pre
         if wanted_role and not exact:
             matches = [c for c in matches if str(c.control_type) == wanted_role]
+        if len(matches) > 1 and os.environ.get("SLIP_INNER_CONTROL", "1") != "0":
+            # 12-23 cart table: Chrome names a cell after the button in it, and the middle of the wide
+            # cell is not on the button. Of a box and a control inside it with one name, take the control.
+            def _holds(outer, inner):
+                o, i = outer.bounds, inner.bounds
+                return (outer is not inner and str(inner.control_type) in _CLICKABLE and str(outer.control_type) not in _CLICKABLE
+                        and outer.label.strip().casefold() == inner.label.strip().casefold()
+                        and o[0] - 2 <= i[0] and o[1] - 2 <= i[1] and i[2] <= o[2] + 2 and i[3] <= o[3] + 2)
+            matches = [c for c in matches if not any(_holds(c, o) for o in matches)] or matches
         if len(matches) == 1:
             return matches[0], None
         if len(matches) > 1:
