@@ -85,6 +85,8 @@ def calc_spot(rect) -> tuple[int, int]:
     """Calculator beside Chrome when there is room, else over its lower right corner (a
     portrait 1080-wide screen has no room beside it)."""
     l, t, r, b_ = rect
+    if r - l >= 3600:                                  # a 4K screen at 150%: Chrome is 2250 wide there
+        return l + 2450, t + 120
     if r - l >= 2000:
         return l + 1700, t + 120
     return r - 440, b_ - 760
@@ -223,7 +225,7 @@ class ChromeTask:
         before = set(_chrome_windows())
         url = self.url if "://" in self.url or self.url == "about:blank" else (WEB / self.url).as_uri()
         subprocess.Popen([CHROME, f"--user-data-dir={self.profile_dir()}", "--no-first-run", "--no-default-browser-check",
-                          "--disable-session-crashed-bubble", "--new-window", *CHROME_PAINT_FLAGS, *self.flags,
+                          "--disable-session-crashed-bubble", "--hide-crash-restore-bubble", "--new-window", *CHROME_PAINT_FLAGS, *self.flags,
                           *chrome_geometry(rect), url])
         for _ in range(80):
             time.sleep(0.25)
@@ -393,7 +395,7 @@ class Excalidraw(ChromeTask):
     def setup(self, rect) -> None:
         before = set(_chrome_windows())
         subprocess.Popen([CHROME, f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check",
-                          "--disable-session-crashed-bubble", "--new-window", f"--remote-debugging-port={self.port}",
+                          "--disable-session-crashed-bubble", "--hide-crash-restore-bubble", "--new-window", f"--remote-debugging-port={self.port}",
                           *CHROME_PAINT_FLAGS,
                           *chrome_geometry(rect), self.url])
         for _ in range(80):

@@ -50,7 +50,7 @@ def open_chrome(rect) -> int:
     before = set(S._chrome_windows())
     url = (S.WEB / "clickgym.html").as_uri() + "?kind=button&seed=1"
     subprocess.Popen([S.CHROME, f"--user-data-dir={S.PROFILE}", "--no-first-run", "--no-default-browser-check",
-                      "--disable-session-crashed-bubble", "--new-window", f"--remote-debugging-port={PORT}",
+                      "--disable-session-crashed-bubble", "--hide-crash-restore-bubble", "--new-window", f"--remote-debugging-port={PORT}",
                       *S.CHROME_PAINT_FLAGS, *S.chrome_geometry(rect), url])
     # Pick the window that actually shows the gym: Chrome briefly opens a blank helper
     # window first (live: the gym targeted it and every click was refused).

@@ -86,7 +86,8 @@ def point(root: int, words: str, rough: tuple[int, int] | None = None) -> tuple[
     print(f"[nyx-1] {words!r} -> ({l + got.get('x', 0):.0f}, {t + got.get('y', 0):.0f}) sure {got.get('sure')} in "
           f"{got.get('ms')} ms; Gemini pointed at {rough}", flush=True)
     spot = l + round(got["x"]), t + round(got["y"])
-    apart = 0 if rough is None else max(abs(spot[0] - rough[0]), abs(spot[1] - rough[1]))
+    # Gemini gave no point of its own: nothing to check him against, so he has to be as sure as for a long jump.
+    apart = NEAR + 1 if rough is None else max(abs(spot[0] - rough[0]), abs(spot[1] - rough[1]))
     if got.get("sure", 0) < (SURE_FAR if apart > NEAR else SURE):
         return None
     return rough if rough is not None and apart <= SAME else spot

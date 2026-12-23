@@ -5074,6 +5074,7 @@ class StreamAgent:
             import pick as _pick
             picked, kept, i = [], [], 0
             acts = list(actions)
+            left_open = getattr(self, "_open_cmb", None)     # the last act ended on this open list
             if acts and not (acts[0].op == "click" and str(acts[0].target_label or "").lower().startswith(("item:", "cmb:"))):
                 try:
                     shut = await asyncio.to_thread(_pick.close_open, self.root)
@@ -5088,7 +5089,25 @@ class StreamAgent:
                 nxt = acts[i + 1] if i + 1 < len(acts) else None
                 combo = option = None
                 used = 1
-                if a.op == "click" and lab.lower().startswith("cmb:") and nxt is not None:
+                if os.environ.get("SLIP_PICK_TYPED", "1") != "0":
+                    # 12-23 web-form: 'ctrl+a' before the typed choice, or the choice typed one act after
+                    # the list was opened, went past the direct pick and left the field empty.
+                    names = lab[4:] if a.op == "click" and lab.lower().startswith("cmb:") else left_open if i == 0 else None
+                    j = i + 1 if a.op == "click" else i
+                    while names and j < len(acts) and acts[j].op == "key" and (acts[j].keys or "").strip().lower() in (
+                            "ctrl+a", "backspace", "delete"):
+                        j += 1
+                    said = (acts[j].text or "").strip() if names and j < len(acts) and acts[j].op == "type" else ""
+                    if said and not (a.op == "click" and j == i + 1):   # click then type is handled below
+                        try:
+                            owner = await asyncio.to_thread(_pick.combo_with_option, self.root, said)
+                        except Exception:
+                            owner = None
+                        if owner and _pick._norm(owner) == _pick._norm(names):
+                            combo, option, used = names, said, j + 1 - i
+                if combo:
+                    pass
+                elif a.op == "click" and lab.lower().startswith("cmb:") and nxt is not None:
                     nl = str(nxt.target_label or "")
                     if nxt.op == "click" and nl.lower().startswith("item:"):
                         combo, option, used = lab[4:], nl[5:], 2
@@ -5119,7 +5138,7 @@ class StreamAgent:
                     if ok:
                         picked.append(f'{combo} = "{now}"')
                         i += used
-                        if used >= 2 and i < len(acts) and acts[i].op == "key" and (acts[i].keys or "").lower() in ("enter", "return", "tab"):
+                        if (used >= 2 or a.op != "click") and i < len(acts) and acts[i].op == "key" and (acts[i].keys or "").lower() in ("enter", "return", "tab"):
                             i += 1                            # the enter that would have confirmed it
                         self._open_cmb = None
                         continue
