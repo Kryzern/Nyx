@@ -133,12 +133,18 @@ class TilePointer:
 
     @staticmethod
     def _merge(parts):
-        def cat(items):
-            return None if items[0] is None else torch.cat(items)
-        return dict(kv={k:tuple(torch.cat([p["kv"][k][j] for p in parts]) for j in (0,1)) for k in parts[0]["kv"]},
-                    rest=torch.cat([p["rest"] for p in parts]),
-                    **{n:[cat([p[n][i] for p in parts]) for i in range(len(parts[0][n]))]
-                       for n in ("conv","state","taps")})
+        """Join the views. Takes `parts` apart as it goes, so a large screen is never held twice."""
+        cat = lambda items:None if items[0] is None else torch.cat(items)
+        out = dict(kv={},rest=torch.cat([p.pop("rest") for p in parts]))
+        for k in list(parts[0]["kv"]):
+            some = [p["kv"].pop(k) for p in parts]
+            out["kv"][k] = tuple(torch.cat([v[j] for v in some]) for j in (0,1))
+            del some
+        for n in ("conv","state","taps"):
+            some,out[n] = [list(p.pop(n)) for p in parts],[]
+            for _ in range(len(some[0])):
+                out[n].append(cat([v.pop(0) for v in some]))
+        return out
 
     def _linear(self,block,x,layer,rotation,pick):
         """Resume the convolution history and the DeltaNet state for a multi-token suffix."""

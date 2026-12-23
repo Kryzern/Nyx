@@ -77,7 +77,7 @@ def mix(seed,count,labels=3,share=.6,shares=SHARES):
         rows = split(23)["train"] if name=="click" else json.loads((ROOT/(name+".json")).read_bytes())["groups"]
         pool = []
         for g in rows:
-            if g["image"] in clean:
+            if g["image"] in clean or g["size"][0]*g["size"][1]>15e6:     # Nothing past a 5K monitor
                 continue
             targets = [t for t in rng.sample(g["targets"],len(g["targets"])) if not RIDDLE.search(t[0])]
             icons = [t for t in targets if small(g["size"],t[1])]
