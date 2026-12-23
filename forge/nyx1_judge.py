@@ -112,6 +112,8 @@ class Checked:
 
 
 TAGS = re.compile(r"<[^>]+>")
+KEYS = re.compile(r"\s*(?:\([^)]*\)|\[[^\]]*\]|[\u2013\u2014-]\s+(?:(?:Ctrl|Shift|Alt|Cmd)\b.*|\S))\s*$",re.I)     # A trailing shortcut
+FILLER = set("a an the this that my to of for please open click press choose pick select use tool button menu icon panel".split())
 PICK = ('Controls on the screen, with where each one is (0-100 across, 0-100 down):\n%s\n0. none of these\n\n'
         'The user wants to: "%s". Which control should be clicked? Use 0 if no control in the list clearly fits. '
         'Answer with its number only.')
@@ -130,12 +132,23 @@ class Named(Checked):
             out.append((name,role,b))
         return out[:most]
 
+    @staticmethod
+    def exact(some,label):
+        """The one control whose name is just what was asked for, or None. Needs no model."""
+        plain = lambda t:[w for w in re.findall(r"\w+",KEYS.sub("",t).lower()) if w not in FILLER]
+        want = plain(label)
+        same = [c for c in some if want and plain(c[0])==want]
+        return same[0] if len(same)==1 else None
+
     @torch.no_grad()
     def by_name(self,tree,size,label,image=None):
         """(control, chance) or (None, chance that no name fits)."""
         some = self.listed(tree,size)
         if not some:
             return None,1.
+        same = None if image else self.exact(some,label)
+        if same:
+            return same,1.
         rows = "\n".join(f"{i}. {n} ({r}) at {(b[0]+b[2])/2/size[0]*100:.0f},{(b[1]+b[3])/2/size[1]*100:.0f}"
                          for i,(n,r,b) in enumerate(some,1))
         m,words = self.holo,self.holo.core.language_model
@@ -143,27 +156,29 @@ class Named(Checked):
         s = m.proc.apply_chat_template([{"role":"user","content":content}],tokenize=False,add_generation_prompt=True,
                                        enable_thinking=False)
         batch = m.proc(text=[s],images=[image.resize((896,512),3)] if image else None,return_tensors="pt").to("cuda")
-        ids,sure,said = batch["input_ids"],1.,""
+        sure,said,past,mask = 1.,"",None,batch["attention_mask"]
         short,words.layers = words.layers,self.layers
         try:
             for _ in range(3):
                 left = [str(i) for i in range(len(some)+1) if str(i).startswith(said)]
-                follow = {q[len(said)] for q in left if len(q)>len(said)}
-                keys = sorted(follow)+(["end"] if said in left else [])
+                keys = sorted({q[len(said)] for q in left if len(q)>len(said)})+(["end"] if said in left else [])
                 if keys==["end"]:
                     break
-                more = dict(batch,input_ids=ids,attention_mask=torch.ones_like(ids))
-                if "mm_token_type_ids" in more:
-                    pad = ids.size(1)-more["mm_token_type_ids"].size(1)
-                    more["mm_token_type_ids"] = torch.nn.functional.pad(more["mm_token_type_ids"],(0,pad))
-                h = m.net.model(**more,use_cache=False).last_hidden_state[0,-1].float()
+                if past is None:                    # The list is read once; each further digit is one more token
+                    out = m.net.model(**batch,use_cache=True)
+                else:
+                    mask = torch.nn.functional.pad(mask,(0,1),value=1)
+                    out = m.net.model(input_ids=torch.tensor([[self.token[said[-1]]]],device="cuda"),attention_mask=mask,
+                                      position_ids=torch.full((3,1,1),mask.size(1)-1,device="cuda"),
+                                      past_key_values=past,use_cache=True)
+                past,h = out.past_key_values,out.last_hidden_state[0,-1].float()
                 chance = torch.stack([self.digits[k]@h for k in keys]).softmax(0)
-                best = int(chance.argmax())
-                sure *= float(chance[best])
+                chance = chance.tolist()
+                best = max(range(len(keys)),key=chance.__getitem__)
+                sure *= chance[best]
                 if keys[best]=="end":
                     break
                 said += keys[best]
-                ids = torch.cat((ids,torch.tensor([[self.token[keys[best]]]],device="cuda")),1)
         finally:
             words.layers = short
         return (some[int(said)-1] if int(said) else None),sure
