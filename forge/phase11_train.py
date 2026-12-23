@@ -177,7 +177,8 @@ def train(args):
     if (OUT/args.name/"skip").exists():         # A queued run that is no longer wanted
         return print("NOT RUN",args.name,flush=True)
     torch.manual_seed(args.seed)
-    rows = mix(args.seed+args.fresh,args.screens,args.labels,args.icons)
+    rows = mix(args.seed+args.fresh,args.screens,args.labels,args.icons,
+               **(dict(shares={k:float(v) for k,v in (q.split("=") for q in args.shares.split(","))}) if args.shares else {}))
     folder = OUT/args.name
     folder.mkdir(parents=True,exist_ok=True)
     p,places = ready(args.init,args.hold,args.deep,args.sight),Places(args.init)
@@ -295,6 +296,7 @@ if __name__=="__main__":
     a.add_argument("--sight-lr",type=float,default=3e-5)
     a.add_argument("--exam",type=int,default=0,help="a one-minute fixed test every this many screens")
     a.add_argument("--resume",help="continue from this save; --init stays the starting model")
+    a.add_argument("--shares",help="part of the screens from each source, such as apps=.35,gta=.15,click=.4,molmo=.1")
     a.add_argument("--hold",type=int,default=24)
     a.add_argument("--seed",type=int,default=23)
     a.add_argument("--hard",type=float,default=0,help="learn only from clicks whose chance to land is below this")
