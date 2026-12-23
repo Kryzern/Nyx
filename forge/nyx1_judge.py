@@ -32,6 +32,16 @@ def cut(im,at,w=480,mark=True):
     return c
 
 
+def repack(*modules):
+    """Loading trims the model and leaves about 2 GB of gaps between what is kept. Lift the weights out and back once."""
+    held = {id(t):t for m in modules for t in (*m.parameters(),*m.buffers()) if t.is_cuda}
+    for t in held.values():
+        t.data = t.data.cpu()
+    torch.cuda.empty_cache()
+    for t in held.values():
+        t.data = t.data.cuda()
+
+
 class Checked:
     def __init__(self,init):
         kept,make = {},phase11_train.engine
@@ -53,6 +63,9 @@ class Checked:
         self.p.new.eval()
         self.holo,self.layers,self.rows = kept["holo"],torch.nn.ModuleList(kept["layers"]),kept["rows"]
         self.token,self.digits = kept["token"],kept["digits"]
+        p = self.p
+        repack(*(m for m in (self.holo.net,self.layers,p.new,p.eyes,p.net.probes,p.net.spatial,*p.late.values())
+                 if isinstance(m,torch.nn.Module)))
         self.scale = json.loads(SCALE.read_text()) if SCALE.exists() else None
 
     @torch.no_grad()

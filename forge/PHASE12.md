@@ -131,6 +131,28 @@ By name 57 of 58, median 343 ms; by eye 24 of 30, 1,927 ms, name list included. 
 apps and up to 1 s on Wikipedia. JS Paint, miniPaint, Method Draw and GeoGebra give no names for most of their tools. Peak
 memory was 10.0 GB. The test can only use controls whose name the page holds somewhere, which favours names a little.
 
+Reading the name list once, with exact names settled without the model, cut a click by name from 343 to 222 ms and all
+clicks from 416 to 254 ms (medians), still 81 of 88.
+
+## Talking (`nyx1_talk.py`)
+
+The click branches are attached only during a click, so speech comes from Holo with the merged Phase 4B adapter. That is
+exported to llama.cpp (build 12675) at 5 bits with an importance matrix, plus the public DFlash2 helper for Qwen3.5-4B
+(Apache 2.0). Files are in `D:/nyx_data/talk`; they need remaking only if the backbone changes. Eight prompts, greedy:
+
+| | Tokens a second | Mean KL from BF16 | Same top word |
+|---|---:|---:|---:|
+| PyTorch, BF16 | 13 | | |
+| 8-bit, helper | 279 | 0.0015 | 98.0% |
+| **5-bit, helper** | **302-310** | 0.0095 | 94.9% |
+| 4-bit calibrated, helper | 332 | 0.0315 | 91.7% |
+| 5-bit alone | 180 | | |
+
+First word in about 70 ms. Both halves on one 16 GB card, four screens: a click by eye takes 1,614 ms alone, 1,631 with the
+talker loaded and 1,659 while it talks, because `Talk.quiet()` stops speech for a click and carries on afterwards. Spots are
+identical. Total use is 15.3 GB, which leaves no room for a game or another model. `repack` freed about 1 GB of gaps left by
+loading. Letting the 5-bit engine pick by name instead scored 52 of 54 and left more to vision (60 of 61 in BF16), so it does not.
+
 ## Tools
 
 - `watch.py`: live page at http://127.0.0.1:8797. `--exam N` in `phase11_train.py` feeds it a fixed test of 152 practice
