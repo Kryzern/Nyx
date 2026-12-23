@@ -47,4 +47,52 @@ first packed weights doubled memory.
 the memory. The row shows only where `results/nyx1.json` says how to run it.
 
 When it is on, Gemini describes a thing with no name in a few words and gives a rough point, and nyx-1 finds the exact
-one. Under 60% sure, or not running, Nyx uses Gemini's own point.
+one. When he is not running, or not sure enough, Nyx uses Gemini's own point. How sure he has to be:
+
+| nyx-1's point against Gemini's | certainty needed | point used |
+|---|---:|---|
+| within 8 px | 60% | Gemini's (the finer one on tiny things) |
+| within 160 px | 60% | nyx-1's |
+| further away, or Gemini gave none | 90% | nyx-1's |
+
+## Benchmarks (23 Dec, after the PC crash of 19:15, test monitor 3840x2160 at 150%)
+
+**88 clicks in 14 web apps**, one FP8 copy, names first (`nyx1_tasks.py --one --names .6`): 81 of 88, the same as the
+BF16 model with names. The PC crashed after 76; the other 12 ran after the restart.
+
+**Nyx as a whole on tools without names** (`toolbench.py`: JS Paint, miniPaint, Method Draw, GeoGebra), the 23 steps all
+three versions have, one run each:
+
+| | first click right | ended on the right tool | never clicked | median time |
+|---|---:|---:|---:|---:|
+| before 23 Dec | 10 | 9 | 9 | 6.3 s |
+| today's fixes, nyx-1 off | 19 | 15 | 0 | 6.4 s |
+| today's fixes, nyx-1 on | 20 | 21 | 0 | 8.3 s |
+
+So most of the gain is from the fixes in Nyx; nyx-1 mainly keeps it on the right tool, for about 2 s more a step.
+Piskel is not in the table: with nyx-1 on it was 7 of 8 before the restart comparison, and its tools could not be read
+afterwards in either arm (`GONE`), cause not looked into. The nyx-1 rows were run with "same point" at 20 px for most
+apps and 8 px for JS Paint and GeoGebra.
+
+**Plain coloured shapes** (`clickgym.py`, icon, canvas, tiny; the 15 shapes both ran): 12 with nyx-1, 12 without. The misses are
+Gemini naming the wrong shape (a diamond as a "triangle"), and nyx-1 then looks for the wrong thing.
+
+nyx-1 alone on the same kind of pages: canvas 13 of 14, icons 12 of 14, under 16 px 8 of 14. His points lean about 6 px
+left there, but not on the 784 practice clicks (shifting those gains 2 at best), so nothing is corrected.
+
+**Normal tasks**: after the dropdown fixes the contact form passed 6 of 6 with nyx-1 off and 4 of 4 with it on, the
+resume form 4 of 4 with it on. The shop and the invoice sum passed 2 of 2 with it on.
+
+## Nyx bugs found by these runs, all behind switches
+
+- A small named box was refused as "the whole page" (`SLIP_SMALL_SURFACE`).
+- "Done" was accepted when every action had been refused (`SLIP_REFUSED_DONE`).
+- Web markup inside a control's name (`SLIP_PLAIN_NAMES`).
+- A choice typed into a dropdown was lost: Chrome lists the options only while the list is open, so the check for "is this
+  one of them" said no. Typed choices now go to the picker, which opens the list and looks (`SLIP_PICK_TYPED`).
+- A plain dropdown counted as a search box, so the next click landed on an option of the open list, "2-3" instead of
+  "4-6"; this also failed one release run (`SLIP_CMB_TEXT`).
+
+Still open: Gemini sometimes repeats a finished act, and a second click un-ticks a checkbox. In background mode Nyx cannot
+raise a window that another one covers. Six test files call `unittest.main()` halfway, so run them as modules
+(`python -m unittest test_v2_stream` in `tests/`): 18 tests there have failed since before 23 Dec.
