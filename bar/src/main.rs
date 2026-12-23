@@ -27,7 +27,8 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, SetFocus, HOT_KEY_MODIFIERS, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+    RegisterHotKey, ReleaseCapture, SetCapture, SetFocus, HOT_KEY_MODIFIERS, MOD_CONTROL,
+    MOD_NOREPEAT, MOD_SHIFT,
 };
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -140,6 +141,8 @@ struct Shared {
     activity: String,          // what it is doing right now: the small pill under the orb
     transcript: String,        // what it is saying: shown in the main reply panel
     transcript_at: Instant,
+    question: String,
+    choices: Vec<String>,
     card: bool,                // caption is the final answer: show it as the answer card
     proc: Option<Child>,
     warm: Option<(isize, Child)>,
@@ -193,12 +196,18 @@ struct App {
     caret_x: f32,
     hidden_from_capture: bool,
     click_through: bool,
+    dragging: bool,
+    drag_origin: (i32, i32),
+    drag_window_origin: (i32, i32),
     rgn_key: Vec<i32>,                // last window shape (orb + bar + panel), see shape_window
     duck_until: Option<Instant>,
     // /settings: device lists, current picks, and clickable rows (rect, 0=mic 1=speaker, name).
     settings: Option<(Vec<String>, Vec<String>, String, String, String)>,
     settings_rows: Vec<(Rect, u8, String)>,   // (row rect, kind, "" = next / "<" = previous)
     settings_scroll: usize,
+    choice_rects: Vec<(Rect, String)>,
+    message_timeout: u64,
+    consistent_live_cursor: bool,
     editing_key: Option<usize>,
     key_saved: [bool; 4],
     brain: String,                            // "" = Gemini Live, or a keyed brain from brains.json
@@ -742,6 +751,9 @@ impl App {
         let get = |k: &str| cur.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
         self.settings = Some((Vec::new(), Vec::new(), get("mic"), get("speaker"), get("voice")));
         self.settings_scroll = 0;
+        self.message_timeout = cur.get("message_timeout_seconds").and_then(|x| x.as_u64())
+            .filter(|x| [0, 5, 12, 20, 30, 60].contains(x)).unwrap_or(12);
+        self.consistent_live_cursor = cur.get("consistent_live_cursor").and_then(|x| x.as_bool()).unwrap_or(false);
         self.editing_key = None;
         self.brain = get("brain");
         self.perms = perms_label(&get("permissions")).to_string();
@@ -749,8 +761,29 @@ impl App {
         self.refresh_key_status();
     }
 
-    /// Step a setting to the next (or previous) choice; "" in the list is the default.
     fn cycle_setting(&mut self, kind: u8, back: bool) {
+        if kind == 6 {
+            self.consistent_live_cursor = !self.consistent_live_cursor;
+            let path = self.settings_path();
+            let mut v: serde_json::Value = std::fs::read_to_string(&path).ok()
+                .and_then(|t| serde_json::from_str(&t).ok()).filter(|v: &serde_json::Value| v.is_object())
+                .unwrap_or(serde_json::json!({}));
+            v["consistent_live_cursor"] = self.consistent_live_cursor.into();
+            let _ = std::fs::write(path, serde_json::to_string_pretty(&v).unwrap_or_default());
+            return;
+        }
+        if kind == 5 {
+            let choices = [0u64, 5, 12, 20, 30, 60];
+            let i = choices.iter().position(|x| *x == self.message_timeout).unwrap_or(2);
+            self.message_timeout = choices[if back { (i + choices.len() - 1) % choices.len() } else { (i + 1) % choices.len() }];
+            let path = self.settings_path();
+            let mut v: serde_json::Value = std::fs::read_to_string(&path).ok()
+                .and_then(|t| serde_json::from_str(&t).ok()).filter(|v: &serde_json::Value| v.is_object())
+                .unwrap_or(serde_json::json!({}));
+            v["message_timeout_seconds"] = self.message_timeout.into();
+            let _ = std::fs::write(path, serde_json::to_string_pretty(&v).unwrap_or_default());
+            return;
+        }
         if kind >= 10 {
             let idx = (kind - 10) as usize;
             if idx < KEY_SLOTS.len() {
@@ -907,12 +940,28 @@ impl App {
                     }
                     if let Some(rest) = line.strip_prefix("@@status ") {
                         if let Ok(v) = serde_json::from_str::<serde_json::Value>(rest) {
+                            if v.get("state").and_then(|x| x.as_str()) == Some("question") {
+                                let q = v.get("question").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let choices: Vec<String> = v.get("choices").and_then(|x| x.as_array()).into_iter().flatten()
+                                    .filter_map(|x| x.as_str().map(str::to_string)).take(4).collect();
+                                let mut sh = shared.lock().unwrap();
+                                sh.question = q;
+                                sh.choices = choices;
+                                sh.caption = sh.question.clone();
+                                sh.caption_at = Instant::now();
+                                sh.card = true;
+                                drop(sh);
+                                post();
+                                continue;
+                            }
                             if let Some(cap) = v.get("caption").and_then(|x| x.as_str()) {
                                 let st = v.get("state").and_then(|x| x.as_str()).unwrap_or("");
                                 if !cap.is_empty() && !cap.starts_with('“') {
                                     // Actions go to the small pill under the orb; anything else
                                     // (a question, "the site wants a human check") to the panel.
                                     let mut sh = shared.lock().unwrap();
+                                    sh.question.clear();
+                                    sh.choices.clear();
                                     if st == "working" && action_word(cap).is_some() {
                                         sh.activity = cap.to_string();
                                         // Working again ("Thinking", "Pressing down"): the last
@@ -934,6 +983,8 @@ impl App {
                         // The mic heard you start talking: the last answer goes at once, not
                         // when the transcript lands ~2 s later (12-19).
                         let mut sh = shared.lock().unwrap();
+                        sh.question.clear();
+                        sh.choices.clear();
                         sh.caption = String::new();
                         sh.card = false;
                         sh.transcript = String::new();
@@ -944,6 +995,8 @@ impl App {
                         // A new request: the last task's answer ("Closed the Play Tutorial
                         // popup.") no longer applies; it stayed up through the next task (12-19).
                         let mut sh = shared.lock().unwrap();
+                        sh.question.clear();
+                        sh.choices.clear();
                         sh.caption = String::new();
                         sh.card = false;
                         sh.activity = String::new();
@@ -1046,10 +1099,10 @@ impl App {
             self.last_back = Instant::now();
         }
 
-        let (state, voice_on, caption, caption_at, activity, transcript, transcript_at, is_card) = {
+        let (state, voice_on, caption, caption_at, activity, transcript, transcript_at, is_card, question, choices) = {
             let sh = self.shared.lock().unwrap();
             (sh.state, sh.voice_on, sh.caption.clone(), sh.caption_at, sh.activity.clone(),
-             sh.transcript.clone(), sh.transcript_at, sh.card)
+             sh.transcript.clone(), sh.transcript_at, sh.card, sh.question.clone(), sh.choices.clone())
         };
         let act_word = action_word(&activity);
 
@@ -1112,10 +1165,10 @@ impl App {
         } else {
             None
         };
-        let pill_h = match &input_layout {
+        let pill_h = if !question.is_empty() { 94.0 } else { match &input_layout {
             Some((_, _, h)) if *h > 24.0 => (h + 24.0).clamp(PILL_MIN_H, 118.0),
             _ => PILL_MIN_H,
-        };
+        }};
         self.pill_rect = Rect::new(pill_x, PILL_Y, PILL_W, pill_h);
         self.orb_rect = Rect::new(w_dip * 0.5 - ORB_R - 8.0, ORB_CY - ORB_R - 8.0, (ORB_R + 8.0) * 2.0, (ORB_R + 8.0) * 2.0);
 
@@ -1135,6 +1188,16 @@ impl App {
         } else {
             Rect::default()
         };
+        self.choice_rects.clear();
+        if !question.is_empty() {
+            let left = pill_x + 12.0;
+            let total_w = PILL_W - 24.0;
+            let gap = 8.0;
+            let bw = (total_w - gap * (choices.len().saturating_sub(1) as f32)) / choices.len().max(1) as f32;
+            for (i, label) in choices.iter().enumerate() {
+                self.choice_rects.push((Rect::new(left + i as f32 * (bw + gap), PILL_Y + 54.0, bw, 30.0), label.clone()));
+            }
+        }
 
         // Measure downward-expanding caption box
         let mut cap_layout = None;
@@ -1146,7 +1209,6 @@ impl App {
         let cap_y = PILL_Y + pill_h + 10.0;
         let caption = if self.settings.is_some() { String::new() } else { caption };
         self.settings_rows.clear();
-        let mut settings_heads: Vec<(f32, &'static str)> = Vec::new();
         let mut settings_vals: Vec<(f32, &'static str, String, bool)> = Vec::new();
         let brain_now = self.brain.clone();
         let perms_now = self.perms.clone();
@@ -1161,6 +1223,8 @@ impl App {
                 (3u8, "Brain", if brain_now.is_empty() { "Gemini Live".into() } else { brain_now.clone() }, false),
                 (4u8, "Permissions", if perms_now.is_empty() { "Ask".into() } else { perms_now.clone() }, false),
             ];
+            all_rows.push((5u8, "Message time", if self.message_timeout == 0 { "Never".into() } else { format!("{} seconds", self.message_timeout) }, false));
+            all_rows.push((6u8, "Consistent Live Cursor", if self.consistent_live_cursor { "On".into() } else { "Off".into() }, false));
             for (ki, (label, _, _)) in KEY_SLOTS.iter().enumerate() {
                 let status = if editing_key_now == Some(ki) {
                     "Type or paste above, press Enter…".to_string()
@@ -1184,14 +1248,14 @@ impl App {
                     self.settings_rows.push((Rect::new(row.x + 194.0, y, row.w - 238.0, 40.0), kind, String::new()));
                 }
                 settings_vals.push((y, head, shown, is_key));
-                let _ = settings_heads.len();
                 y += 46.0;
             }
             y += 6.0;
             let h = (y - cap_y + 24.0).min(WIN_H as f32 - cap_y - 8.0);
             self.cap_h = h;
             self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, h);
-        } else if (state == HudState::Done || is_card) && !caption.is_empty() && caption != "Done" {
+        } else if (state == HudState::Done || is_card) && !caption.is_empty() && caption != "Done"
+            && (!question.is_empty() || self.message_timeout == 0 || caption_at.elapsed() < Duration::from_secs(self.message_timeout)) {
             let (head, detail) = split_answer(&caption);
             let fact = key_fact(&head);
             let typed = head.clone();
@@ -1210,6 +1274,7 @@ impl App {
                 self.cap_h += (target_h - self.cap_h) * 0.35;
                 if (self.cap_h - target_h).abs() < 0.6 { self.cap_h = target_h; }
             }
+
             self.cap_rect = Rect::new(pill_x, cap_y, PILL_W, self.cap_h);
             let since = caption_at.elapsed().as_secs_f32();
             let detail_a = ((since - 0.12) / 0.3).clamp(0.0, 1.0);
@@ -1276,9 +1341,7 @@ impl App {
                 self.cap_rect = Rect::default();
             }
         }
-        let settings_rows = self.settings_rows.clone();
         let settings_cur = self.settings.as_ref().map(|s| (s.2.clone(), s.3.clone(), s.4.clone()));
-        let cap_bottom = self.cap_rect.y + self.cap_rect.h;
 
         // What it is doing: a small pill under the orb ("Clicking…").
         let act_label = act_word.filter(|_| state == HudState::Working)
@@ -1313,9 +1376,6 @@ impl App {
             form: [self.form.0 as f32, self.form.1 as f32, morph_k, 0.0],
             aux: [if running { 1.0 } else { 0.0 }, if card.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0],
         };
-        let copied = self.copied_at.map(|c| c.elapsed().as_secs_f32() < 1.6).unwrap_or(false);
-        let copy_rect = self.copy_rect;
-
         let editing = self.editing;
         // Smooth typing: the caret glides to the end of the text and new letters are
         // revealed behind it instead of popping in.
@@ -1412,6 +1472,17 @@ impl App {
                 }
             }
 
+            if !question.is_empty() {
+                g.draw_text("Choose an answer", &g.fonts.status,
+                    Rect::new(text_left, PILL_Y + 3.0, PILL_W - (text_left - pill_x) - 78.0, 42.0),
+                    Color::rgba(0.96, 0.97, 1.0, 0.96));
+                for (r, label) in &self.choice_rects {
+                    g.fill_round(*r, 15.0, Color::rgba(0.69, 0.80, 1.0, 0.18));
+                    g.stroke_round(*r, 15.0, 1.0, Color::rgba(0.69, 0.80, 1.0, 0.44));
+                    g.draw_text(label, &g.fonts.center, *r, Color::rgba(0.96, 0.97, 1.0, 1.0));
+                }
+            }
+
             // Mic button
             let mcx = mic_rect.x + mic_rect.w * 0.5;
             let mcy = mic_rect.y + mic_rect.h * 0.5;
@@ -1459,7 +1530,8 @@ impl App {
                 let tint = [0.69f32, 0.80, 1.0];
                 for (i, (y, head, shown, is_key)) in settings_vals.iter().enumerate() {
                     let row = Rect::new(cap_rect.x + 12.0, *y, cap_rect.w - 24.0, 40.0);
-                    g.draw_text(head, &g.fonts.status, Rect::new(row.x + 10.0, row.y, 136.0, row.h),
+                    let head_font = if *head == "Consistent Live Cursor" { &g.fonts.small } else { &g.fonts.status };
+                    g.draw_text(head, head_font, Rect::new(row.x + 10.0, row.y, 136.0, row.h),
                         Color::rgba(0.62, 0.65, 0.73, 1.0));
                     let pill = Rect::new(row.x + 150.0, row.y + 4.0, row.w - 150.0, 32.0);
                     g.fill_round(Rect::new(pill.x, pill.y + 2.0, pill.w, pill.h), 16.0, Color::rgba(0.0, 0.0, 0.0, 0.22));
@@ -1567,7 +1639,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_MOUSEWHEEL => {
             if app.settings.is_some() {
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-                let max_scroll = (5 + KEY_SLOTS.len()).saturating_sub(5);
+                let max_scroll = (7 + KEY_SLOTS.len()).saturating_sub(5);
                 if delta < 0 {
                     app.settings_scroll = (app.settings_scroll + 1).min(max_scroll);
                 } else if delta > 0 {
@@ -1578,10 +1650,37 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
+            let mut screen = POINT::default();
+            let _ = GetCursorPos(&mut screen);
             let scale = app.dpi / 96.0;
             let x = ((lparam.0 & 0xFFFF) as i16 as f32) / scale;
             let y = (((lparam.0 >> 16) & 0xFFFF) as i16 as f32) / scale;
-            if let Some((_, kind, dir)) = app.settings_rows.iter().find(|r| r.0.contains(x, y)).cloned() {
+            let in_control = app.settings_rows.iter().any(|r| r.0.contains(x, y))
+                || app.choice_rects.iter().any(|r| r.0.contains(x, y))
+                || app.copy_rect.contains(x, y) || app.spk_rect.contains(x, y)
+                || app.mic_rect.contains(x, y) || app.stop_rect.contains(x, y)
+                || app.input_rect.contains(x, y);
+            let drag_orb = app.orb_rect.contains(x, y) && !app.mic_rect.contains(x, y)
+                && !app.stop_rect.contains(x, y) && !app.spk_rect.contains(x, y);
+            let on_surface = drag_orb || app.pill_rect.contains(x, y) || app.cap_rect.contains(x, y);
+            if on_surface && !in_control {
+                app.dragging = true;
+                app.drag_origin = (screen.x, screen.y);
+                app.drag_window_origin = app.pos;
+                let _ = SetCapture(hwnd);
+            } else if let Some((_, choice)) = app.choice_rects.iter().find(|r| r.0.contains(x, y)).cloned() {
+                let mut sh = app.shared.lock().unwrap();
+                if let Some(ch) = sh.proc.as_mut() {
+                    if let Some(stdin) = ch.stdin.as_mut() {
+                        let payload = serde_json::to_string(&choice).unwrap_or_default();
+                        let _ = writeln!(stdin, "choice:{payload}");
+                        let _ = stdin.flush();
+                    }
+                }
+                sh.question.clear();
+                sh.choices.clear();
+                drop(sh);
+            } else if let Some((_, kind, dir)) = app.settings_rows.iter().find(|r| r.0.contains(x, y)).cloned() {
                 app.cycle_setting(kind, dir == "<");
             } else if app.copy_rect.contains(x, y) {
                 let text = app.shared.lock().unwrap().caption.clone();
@@ -1612,6 +1711,26 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     let _ = SetFocus(Some(hwnd));
                 }
             }
+            app.render();
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE if app.dragging => {
+            let mut screen = POINT::default();
+            let _ = GetCursorPos(&mut screen);
+            let nx = app.drag_window_origin.0 + screen.x - app.drag_origin.0;
+            let ny = app.drag_window_origin.1 + screen.y - app.drag_origin.1;
+            app.pos = (nx, ny);
+            let scale = app.dpi / 96.0;
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), nx, ny,
+                (WIN_W as f32 * scale).round() as i32, (WIN_H as f32 * scale).round() as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER);
+            app.last_back = Instant::now();
+            app.render();
+            LRESULT(0)
+        }
+        WM_LBUTTONUP if app.dragging => {
+            app.dragging = false;
+            let _ = ReleaseCapture();
             app.render();
             LRESULT(0)
         }
@@ -1821,15 +1940,27 @@ fn main() -> windows::core::Result<()> {
             caret_x: -1.0,
             hidden_from_capture: false,
             click_through: false,
+            dragging: false,
+            drag_origin: (0, 0),
+            drag_window_origin: (pos_x, pos_y),
             rgn_key: Vec::new(),
             duck_until: None,
             settings: None,
             settings_scroll: 0,
+            message_timeout: std::fs::read_to_string(nyx_root().join("results").join("settings.json")).ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| v.get("message_timeout_seconds").and_then(|x| x.as_u64()))
+                .filter(|x| [0, 5, 12, 20, 30, 60].contains(x)).unwrap_or(12),
+            consistent_live_cursor: std::fs::read_to_string(nyx_root().join("results").join("settings.json")).ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| v.get("consistent_live_cursor").and_then(|x| x.as_bool()))
+                .unwrap_or(false),
             editing_key: None,
             key_saved: [false; 4],
             brain: String::new(),
             perms: String::new(),
             settings_rows: Vec::new(),
+            choice_rects: Vec::new(),
             devices: Arc::new(Mutex::new((Vec::new(), Vec::new()))),
             target: None,
             cap_h: 0.0,
@@ -1854,6 +1985,8 @@ fn main() -> windows::core::Result<()> {
                 activity: String::new(),
                 transcript: String::new(),
                 transcript_at: Instant::now(),
+                question: String::new(),
+                choices: Vec::new(),
             card: false,
                 proc: None,
                 warm: None,

@@ -621,11 +621,19 @@ class DisplayDesk:
                 pointer.overlay = Overlay()
             pointer.overlay.show(path[0], False, getattr(self, "cursor_linger", None))
 
+            visual_at = 0.0
+
             def check(pt):
+                nonlocal visual_at
                 if user.GetAsyncKeyState(0x7B) & 0x8000 or (self.interrupted and self.interrupted()):
                     raise InterruptedError("Stroke interrupted")
                 if self.window_refusal(pt):
                     raise InterruptedError("Stroke left its target window")
+                if getattr(self, "consistent_live_cursor", False):
+                    now = time.perf_counter()
+                    if now - visual_at >= 0.035:
+                        pointer.overlay.show(pt, False, self.cursor_linger, wait=False)
+                        visual_at = now
 
             from os_events import OWN_PEN_STROKE
             OWN_PEN_STROKE.set()                 # touch-promoted mouse events are ours

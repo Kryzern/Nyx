@@ -24,6 +24,7 @@ import types
 import io
 import json
 import os
+import queue
 import fovea
 import runlog
 import numpy as np
@@ -65,6 +66,13 @@ STREAM_INSTRUCTION = (
     "then look at the board: put what it shows of the goal in the act's 'progress' every time, "
     "and when it shows what was asked, call done at once. "
     "To MONITOR something over time ('tell me whenever X changes'), call watch repeatedly. "
+    "Continue chatting, watching or repeating an activity over time only when the user explicitly "
+    "asked for ongoing behavior. Keep the same stated goal across turns and continue until the user "
+    "says stop, cancels, or gives a new task; do not turn a one-time request into an ongoing task. "
+    "If a model connection must be restarted during an explicitly ongoing task, resume from the "
+    "current screen and a concise handoff: the user's ongoing goal, what has already happened, the "
+    "current state, and the next step. Do not restart completed actions or ask the user to repeat "
+    "the request. "
     "'This', 'this song', 'her' mean what is on screen NOW: the latest frame beats notes about "
     "earlier requests. "
     "A QUESTION about what is on screen (what is she wearing, what does this say, who is "
@@ -73,6 +81,48 @@ STREAM_INSTRUCTION = (
     "the page the user was on when they asked. Pages you opened yourself for the task are yours: "
     "following a link on them is how the task moves forward, not a mistake to undo. "
     "You are watching a live video of one Windows app and operating it with the act tool. "
+    "Before acting, identify whether the task belongs in an app or window that is already open. "
+    "Use the available window list/open-app controls to find existing matching windows first; "
+    "inspect each plausible candidate and its visible contents before opening another instance. "
+    "For a request such as 'open the existing cmd and update the git repo url', look for existing "
+    "Command Prompt or terminal windows, inspect their current directory and contents, and use a "
+    "relevant one. If none is relevant, open a new instance of the shell the user named; if they "
+    "did not name a shell, use an appropriate terminal. Never assume a terminal's directory from "
+    "its title alone. For follow-up requests naming a site or app (for example 'close YouTube'), "
+    "look through the already-open browser windows and tabs for that site or content, including "
+    "tabs Nyx opened during this task. Select and verify the matching tab before acting. Close only "
+    "the matching tab or requested content, not the whole browser or unrelated tabs. If no match "
+    "exists, report that instead of closing something else or opening a new page. "
+    "When the user asks to enter, open or go to a named platform, app, game service or site and "
+    "then gives a broad next step without extra specifics (for example 'enter Roblox and enter a "
+    "random game'), complete the natural end-to-end task: open the platform, choose a reasonable "
+    "available item that fits the request, and activate its normal start/play/open control. Do not "
+    "stop after merely reaching the platform when the request clearly implies continuing into it. "
+    "Use the platform's ordinary flow, avoid paid, age-restricted or otherwise consequential choices "
+    "unless the user clearly requested them, and verify the resulting screen shows the item has "
+    "opened or started before calling done. If the platform requires a choice the user did not "
+    "authorize (such as payment or account creation), stop at that choice and explain what is needed. "
+    "Choose one straightforward route that can complete the user's goal. If the platform's website "
+    "can do the requested task in the browser, use that website and continue through its normal "
+    "flow; do not also launch the matching desktop app. Prefer the route with fewer launches and "
+    "handoffs, and switch routes only if the chosen route cannot complete the task. "
+    "When a missing user preference or explicit permission blocks the next step, call ask_user with "
+    "a concise question and 2-4 short relevant answer choices, then wait for the user's selection. "
+    "Do not use ask_user for routine decisions you can safely make, and never treat a choice as "
+    "permission for anything beyond the choice's plain meaning. "
+    "For requests that pass a result from one app into another (for example asking a chatbot for "
+    "content, turning its response into a local file, then opening that file in a browser), carry "
+    "the whole workflow through. Send the requested prompt once, wait until the response is visibly "
+    "complete, and inspect the actual response before copying or reusing it. If completion is unclear, "
+    "check the page's visible completion cues and scroll through the response; do not send the same "
+    "prompt again just because it is still generating. Locate the exact requested result or code block "
+    "and use its copy control when available; if it is out of view, scroll to find that block's control. "
+    "Then create the requested local artifact in the requested location, using a suitable editor to "
+    "paste and save the exact content. Finally open the saved artifact in the requested destination "
+    "app, preferably in a new tab when a browser is already open, and verify that it loaded or works "
+    "before calling done. Keep content boundaries clear: copy only the finished requested result, "
+    "not surrounding chatbot text or unfinished code. If a necessary step needs a choice or permission "
+    "the user has not given, ask with ask_user instead of guessing. "
     "Wait for each act result before the next call: the result arrives only after the "
     "screen has updated, so the latest video frame already shows your last action. Never "
     "repeat an action whose effect is already visible. If the screen already shows the results "
@@ -193,6 +243,15 @@ WATCH_TOOL: dict[str, Any] = {
         "changed": {"type": "BOOLEAN", "description": "true if now differs from your last description"},
         "minutes": {"type": "NUMBER", "description": "how long to keep watching, 1-30 (default 10)"}}},
 }
+
+ASK_USER_TOOL: dict[str, Any] = {
+    "name": "ask_user",
+    "description": "Pause the task and ask the user a relevant question in Nyx's bar. Give 2-4 short answer choices. Use only when the user's preference or permission is needed to continue; otherwise make a reasonable choice and continue.",
+    "parameters": {"type": "OBJECT", "required": ["question", "choices"], "properties": {
+        "question": {"type": "STRING", "description": "Short, specific question"},
+        "choices": {"type": "ARRAY", "minItems": 2, "maxItems": 4, "items": {"type": "STRING"}, "description": "2-4 short button labels"}}}
+}
+_USER_ANSWERS: "queue.Queue[str]" = queue.Queue()
 
 PROGRESS_TOOL: dict[str, Any] = {
     "name": "progress",
@@ -701,7 +760,7 @@ def stream_live_config(goal: str, *, media_resolution: str = "MEDIA_RESOLUTION_M
                 "Never paste long product codes or spec lists; shorten names to what a person would say. "
                 "If the top result is not the kind of thing the user asked for, say both: the top result and "
                 "the best match for what they asked.")}
-    cfg["tools"][0]["function_declarations"] += [OPEN_APP_TOOL, WAIT_TOOL, POINT_OUT_TOOL, PROGRESS_TOOL, WATCH_TOOL]
+    cfg["tools"][0]["function_declarations"] += [OPEN_APP_TOOL, WAIT_TOOL, POINT_OUT_TOOL, PROGRESS_TOOL, WATCH_TOOL, ASK_USER_TOOL]
     import files_tool
     if files_tool.enabled():
         cfg["tools"][0]["function_declarations"].append(files_tool.TOOL)
@@ -7183,6 +7242,9 @@ class StreamAgent:
         current task and the new words become the next one; a finished task keeps listening.
         Only a stop (F12, double Esc, the stop button) or the timeout ends it."""
         t0 = time.perf_counter()
+        resume_state = getattr(self, "_resume", None)
+        if persistent and not goal and resume_state and resume_state.get("goal"):
+            goal = str(resume_state["goal"])
         self._t0_ns = self.bus.clock() if hasattr(self.bus, "clock") else None
         self._pre_windows = top_level_windows()
         self._barrier_hit = False
@@ -7282,7 +7344,9 @@ class StreamAgent:
             # after the work was half done. The new session picks up where the old one was.
             self.checklist = [dict(c) for c in resume.get("checklist") or []]
             steps = "; ".join(resume.get("steps", [])[-15:]) or "nothing yet"
-            intro += ("\nThe connection dropped in the middle of this task and was restored. Steps you "
+            resumed_goal = str(resume.get("goal") or goal or "")
+            intro += ("\nThe connection dropped in the middle of this task and was restored. The ongoing "
+                      f"user goal is {resumed_goal!r}. Steps you "
                       f"already took: {steps}."
                       + (f" Checklist so far: {self._checklist_line()}." if self.checklist else "")
                       + " Look at the screen as it is now and continue from there; do not redo finished steps.")
@@ -7472,6 +7536,33 @@ class StreamAgent:
                                     continue
                                 if name not in ("wait", "watch", "progress"):
                                     self._spec_done = None
+                            if name == "ask_user":
+                                args = _get(call, "args", None) or {}
+                                question = str(args.get("question") or "")[:240]
+                                choices = [str(x)[:48] for x in args.get("choices", []) if str(x).strip()][:4]
+                                if len(question) < 2 or len(choices) < 2 or not getattr(self, "overlay", None) or not hasattr(self.overlay, "ask"):
+                                    await self._respond(call, {"ok": False, "status": "unavailable", "message": "Question buttons are unavailable in this run. Continue with a reasonable choice if safe."})
+                                else:
+                                    while not _USER_ANSWERS.empty():
+                                        try: _USER_ANSWERS.get_nowait()
+                                        except queue.Empty: break
+                                    self.overlay.ask(question, choices)
+                                    self.log("[question] waiting for the user's choice")
+                                    answer = ""
+                                    deadline = time.monotonic() + 300.0
+                                    while time.monotonic() < deadline and not self._overridden():
+                                        try:
+                                            answer = await asyncio.to_thread(_USER_ANSWERS.get, True, 0.25)
+                                            break
+                                        except queue.Empty:
+                                            pass
+                                    if answer not in choices:
+                                        await self._respond(call, {"ok": False, "status": "no_answer", "message": "The user did not choose an answer. Do not assume permission for a consequential action."})
+                                    else:
+                                        self.overlay.show("working", "Continuing")
+                                        await self._respond(call, {"ok": True, "answer": answer, "message": f"The user chose: {answer}. Continue the task using that choice."})
+                                self._last_activity = time.perf_counter()
+                                continue
                             if name == "done":
                                 if getattr(self, "_stale_task", False):
                                     self._stale_task = False
@@ -8067,11 +8158,19 @@ class StdoutStatus:
                     on_stop()
                 elif cmd in ("mute", "unmute") and self.on_mute is not None:
                     self.on_mute(cmd == "mute")
+                elif cmd.startswith("choice:"):
+                    try:
+                        _USER_ANSWERS.put_nowait(json.loads(cmd[7:]))
+                    except Exception:
+                        pass
         threading.Thread(target=watch, daemon=True).start()
 
     def show(self, state: str | None = None, caption: str | None = None) -> None:
         msg = {k: v for k, v in (("state", state), ("caption", caption)) if v is not None}
         print("@@status " + json.dumps(msg), flush=True)
+
+    def ask(self, question: str, choices: list[str]) -> None:
+        print("@@status " + json.dumps({"state": "question", "question": question, "choices": choices}), flush=True)
 
     def close(self, delay: float = 0.0) -> None:
         pass
@@ -8163,6 +8262,14 @@ async def _run_cli(args: argparse.Namespace) -> int:
     rect = _parse_rect(args.display) if args.display else tuple(
         next((m for m in monitors if not m["primary"]), monitors[0])["rect"])
     desk = DisplayDesk(rect, execute=args.execute, virtual_pointer=True)
+    try:
+        settings_path = Path(__file__).resolve().parents[1] / "results" / "settings.json"
+        saved_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        desk.consistent_live_cursor = bool(saved_settings.get("consistent_live_cursor", False))
+        if desk.consistent_live_cursor:
+            desk.cursor_linger = 86400.0
+    except (OSError, ValueError, AttributeError):
+        desk.consistent_live_cursor = False
     # --hwnd pins the run to one exact window (live: the user's own Chrome windows share
     # the "Google Chrome" title with the isolated test window).
     root = (int(args.hwnd) if args.hwnd and args.hwnd.isdigit() else
@@ -8174,6 +8281,18 @@ async def _run_cli(args: argparse.Namespace) -> int:
         print("no app window on the target display", flush=True)
         return 2
     import win32gui
+    if desk.consistent_live_cursor:
+        try:
+            from pointer import Overlay, Pointer
+            desk._pointer = desk._pointer or Pointer(require_foreground=False)
+            if desk._pointer.overlay is None:
+                desk._pointer.overlay = Overlay()
+            cx, cy = win32gui.GetCursorPos()
+            left, top, right, bottom = desk.rect
+            desk._pointer.overlay.show((min(max(cx, left), right - 1), min(max(cy, top), bottom - 1)),
+                                       False, desk.cursor_linger)
+        except Exception as exc:
+            print(f"live cursor unavailable: {exc}", flush=True)
     print(f"target window: {win32gui.GetWindowText(root)!r} ({root}) | mode: stream", flush=True)
     desk.fence_root = root
     if args.sandbox:
@@ -8412,7 +8531,8 @@ async def _run_cli(args: argparse.Namespace) -> int:
                     raise
                 a = locals().get("agent")
                 if a is not None:
-                    resume = {"checklist": list(getattr(a, "checklist", []) or []),
+                    resume = {"goal": str(getattr(a, "goal", "") or getattr(a, "_task_words", "") or ""),
+                              "checklist": list(getattr(a, "checklist", []) or []),
                               "steps": list(getattr(a, "done_steps", []) or [])}
                     spent["tokens"] += getattr(a, "tokens", 0) or 0
                     spent["calls"] += len(getattr(a, "done_steps", []) or [])

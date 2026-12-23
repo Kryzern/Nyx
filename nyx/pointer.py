@@ -93,14 +93,14 @@ class Overlay:
         if not self.ready.wait(2) or self.failure:
             raise RuntimeError(f"Cursor initialization failed: {self.failure}")
 
-    def show(self, point, click, linger=None):
+    def show(self, point, click, linger=None, *, wait=True):
         if self.failure:
             raise RuntimeError(f"Cursor stopped: {self.failure}")
         self.arrived.clear()
         self.command = (point, click, time.perf_counter(),
                         float(linger) if linger else self.HOLD_S)
         self.wake.set()
-        if (not click or GLIDE > 1) and not self.arrived.wait(.8 * GLIDE):
+        if wait and (not click or GLIDE > 1) and not self.arrived.wait(.8 * GLIDE):
             raise RuntimeError("Cursor did not arrive")
 
     def _run(self):

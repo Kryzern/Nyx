@@ -1,0 +1,43 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Nyx installer
+        shell: pwsh
+        run: ./installer/build.ps1 -Version 0.1.0
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: nyx-windows-${{ github.sha }}
+          path: |
+            dist/Nyx-0.1.0-x64-setup.exe
+            installer/build/Nyx/
+            bar/target/release/nyx.exe
+          if-no-files-found: error
+          retention-days: 14
