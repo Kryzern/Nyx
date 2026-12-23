@@ -35,10 +35,42 @@ Rules:
 - To choose in a dropdown: click the Cmb, then click Item:<choice>.
 - Only for something with no name: describe it in target_label and give x and y, 0 to 1000 across the picture.
 - If what you need is not in CONTROLS, use find or scroll.
+- A website: click Edit:Address and search bar, type its name, key enter. open_app is only for programs installed on this PC.
+- Games and players are operated with key steps: up, down, left, right, space, enter or letters. When moves repeat, send 8 key
+  steps in one act, look at the picture, and go on until the picture shows what was asked. Many acts are normal.
+- Say in done only what the screen shows now. If it is not reached yet, keep going. If it cannot be done, say that plainly.
 - Never do again what DONE SO FAR says worked. If the last step changed nothing, do something else.
 - Do every part of the request, and nothing it did not ask for. Use exact values you read, never guesses.
 - Before each call compare the REQUEST with DONE SO FAR, part by part. If every part worked, or you can answer the question,
   call done with the answer. Repeating a finished step does it twice, which is wrong."""
+
+
+PICTURE = os.environ.get("SLIP_NYX1_PICTURE", "1")             # 1 always, 0 never, "" when it helps
+LOOKS = re.compile(r"\b(picture|photo|image|icon|colou?r|red|green|blue|yellow|draw|look(?:s|ing)? like|wearing|game|play|tile|score|board|map|chart)\b", re.I)
+SHORT = os.environ.get("SLIP_NYX1_SHORT", "1") != "0"           # c4 instead of a block of JSON
+SYSTEM_SHORT = """You operate one Windows app for the user. You get the request, what was done, and the screen as text, sometimes with a picture.
+Answer only with commands, one per line, and nothing else:
+c<number> to click that control. c<number> "<text>" to fill a field or choose in a dropdown (Cmb).
+k <keys> to press keys, for example k enter, k ctrl+t, or several moves: k up left up. t "<text>" to type at the cursor.
+d<number> double click. r<number> right click. s down or s up to scroll. g<number> <number> to drag.
+p <x> <y> "<what it is>" to click something in the picture that has no number, 0 to 1000 across and down.
+find "<words>" to search the whole page. app "<name>" to open a program on this PC. wait <seconds>.
+done "<answer>" when every part is finished, or when you can answer the question.
+Rules:
+- Send every step you already know in one answer. A step that opens a new page comes last, because the numbers change.
+- Compare the REQUEST with DONE SO FAR, part by part. Never repeat what worked. If a step changed nothing, do something else.
+- Use only numbers from CONTROLS and exact values from the request or the pages. If you need more facts, open the page that has them.
+- For a website, fill the address bar and press enter. In a game send 8 moves at a time until the picture shows what was asked."""
+SHOWN = [
+    ("REQUEST: Book table 4 for Lena Voss at 19:30 and tell me the booking code.\n\nDONE SO FAR:\n1. click Link:Table 4 -> worked, now: Book this table"
+     "\n\nSCREEN NOW (tables.test/4):\nBook this table\nGuest = \"\"\nTime = \"18:00\" (dropdown: click it to see its choices)\n\n"
+     "CONTROLS:\n1 Link:All tables\n2 Edit:Guest\n3 Cmb:Time\n4 Btn:Book", 'c2 "Lena Voss"\nc3 "19:30"\nc4'),
+    ("REQUEST: Book table 4 for Lena Voss at 19:30 and tell me the booking code.\n\nDONE SO FAR:\n1. click Link:Table 4 -> worked, now: Book this table\n"
+     "2. click Edit:Guest; type Lena Voss; click Cmb:Time; click Item:19:30; click Btn:Book -> worked, now: Booked. Your code is KR-82\n\n"
+     "SCREEN NOW (tables.test/ok):\nBooked. Your code is KR-82\n\nCONTROLS:\n1 Link:All tables\n2 Btn:Print", 'done "Table 4 is booked for 19:30. The code is KR-82."'),
+    ("REQUEST: Which of my two parcels arrives first?\n\nSCREEN NOW (post.test/list):\nYour parcels\nLamp\nBooks\n\nCONTROLS:\n1 Link:Help\n2 Link:Lamp\n3 Link:Books",
+     "c2"),
+]
 
 
 def _tool(name: str, words: str, need: list[str], /, **props: Any) -> dict[str, Any]:
@@ -74,6 +106,22 @@ def _value(raw: str) -> Any:
         return raw
 
 
+KEYS = {"arrowup": "up", "uparrow": "up", "arrowdown": "down", "downarrow": "down", "arrowleft": "left", "leftarrow": "left",
+        "arrowright": "right", "rightarrow": "right", "spacebar": "space", "return": "enter", "escape": "esc"}
+ARROWS = {"up", "down", "left", "right"}
+
+
+def _keys(raw: Any) -> list[str]:
+    """'arrow_up' -> up; 'up, left, up' or a list -> one press each. Anything else stays as written."""
+    parts = [str(x) for x in raw] if isinstance(raw, list) else [str(raw or "")]
+    out = []
+    for p in parts:
+        one = KEYS.get(re.sub(r"[\s_-]", "", p.lower()))
+        bits = [KEYS.get(re.sub(r"[_-]", "", b), b) for b in re.split(r"[\s,]+", p.lower().strip()) if b]
+        out += [one] if one else bits if len(bits) > 1 and set(bits) <= ARROWS else [p]
+    return out
+
+
 OPS = ("click", "double", "right", "type", "key", "scroll", "drag")
 
 
@@ -88,17 +136,74 @@ def _steps(raw: Any) -> list[dict[str, Any]] | None:
         if isinstance(s, dict):
             if s.get("op") not in OPS + ("look", "zoom"):
                 return None
-            out.append(s)
+            out += [{**s, "keys": k} for k in _keys(s.get("keys"))] if s["op"] == "key" else [s]
         elif isinstance(s, list):
             out += _steps(s) or []
         elif s in OPS and i + 1 < len(raw):
             i += 1
             slot = {"type": "text", "key": "keys", "scroll": "scroll_delta"}.get(s, "target_label")
-            out.append({"op": s, slot: raw[i]})
+            out += [{"op": s, slot: k} for k in _keys(raw[i])] if s == "key" else [{"op": s, slot: raw[i]}]
         else:
             return None
         i += 1
     return out or None
+
+
+_LINE = re.compile(r"""^\s*(?:[-*]\s*)?(?:(?P<op>[cdr])\s?(?P<n>\d+)|g\s?(?P<a>\d+)\s+(?P<b>\d+)|p\s+(?P<x>\d+)[ ,]+(?P<y>\d+)|k\s+(?P<k>[^"]+)"""
+                   r"""|s\s+(?P<s>up|down)|(?P<w>t|find|app|wait|done))(?!\w)\s*(?P<q>.*)$""", re.I)
+
+
+def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | None:
+    """His one-line commands as Nyx's own calls. A number that is not on the list stops there: never guess a control."""
+    steps: list[dict[str, Any]] = []
+    name = lambda n: controls[int(n) - 1] if 0 < int(n) <= len(controls) else None
+    text = re.sub(r"^\s*Commands:\s*", "", text)
+    for line in re.sub(r'(done|t|find|app)\s+"([^"]*)\n([^"]*)"', r'\1 "\2 \3"', text).splitlines():
+        if not line.strip() or line.strip().startswith("```"):
+            continue
+        long = re.match(r"\s*(?:c\s*)?(?:click|press)\b\W*(.+?)\W*$", line, re.I) or re.match(r"\s*c\s*((?:Btn|Link|Item|Tab|Chk|Rad|Edit|Cmb):.+)$", line)
+        if long:                                            # "click Item:2" or "click[7]"
+            line = f"c{long[1]}" if long[1].isdigit() else next((f"c{i}" for i, c in enumerate(controls, 1) if c.lower() == long[1].lower()), line)
+        m = _LINE.match(line)
+        if not m:
+            if steps:
+                break
+            continue
+        said = m["q"].strip()
+        quoted = re.match(r'"(.*?)"(?:\s|$)', said) or re.match(r'"(.*)"', said)
+        said = quoted[1] if quoted else said.strip('"') if m["w"] or m["x"] else ""      # words after "c4" are only talk
+        if m["w"]:
+            w = m["w"].lower()
+            if w == "t":
+                steps.append({"op": "type", "text": said})
+                continue
+            if steps:                                       # those answer with a new screen: first the steps before them
+                break
+            return {"find": ("find", {"text": said}), "app": ("open_app", {"name": said}), "done": ("done", {"summary": said}),
+                    "wait": ("wait", {"seconds": min(60.0, float(re.search(r"\d+", said + " 2")[0]))})}[w]
+        if m["op"]:
+            label = name(m["n"])
+            if label is None:
+                break
+            steps.append({"op": {"c": "click", "d": "double", "r": "right"}[m["op"].lower()], "target_label": label})
+            if said and m["op"].lower() == "c":
+                steps.append({"op": "click", "target_label": f"Item:{said}"} if label.startswith("Cmb:") else {"op": "type", "text": said})
+            if label.startswith(("Link:", "Tab:")):         # a new page: the numbers after it belong to the old one
+                break
+        elif m["a"]:
+            a, b = name(m["a"]), name(m["b"])
+            if a is None or b is None:
+                break
+            steps.append({"op": "drag", "target_label": a, "end_label": b})
+        elif m["x"]:
+            steps.append({"op": "click", "target_label": said, "x": int(m["x"]), "y": int(m["y"])})
+        elif m["k"]:
+            keys = _keys(m["k"].strip())
+            words = m["k"].split()
+            steps += [{"op": "key", "keys": k} for k in (keys if len(keys) > 1 else _keys(words) if len(words) > 1 and "+" not in m["k"] else keys)]
+        elif m["s"]:
+            steps.append({"op": "scroll", "scroll_delta": -5 if m["s"].lower() == "down" else 5})
+    return ("act", {"steps": steps[:8]}) if steps else None
 
 
 def parse(text: str) -> tuple[str, dict[str, Any]] | None:
@@ -121,6 +226,13 @@ def parse(text: str) -> tuple[str, dict[str, Any]] | None:
         name, args = "act", {"steps": [{**args, "op": name}]}
     if name not in {t["function"]["name"] for t in TOOLS} or not isinstance(args, dict):
         return None
+    first = args.get("steps")
+    first = first[0] if isinstance(first, list) and len(first) == 1 else None
+    if name == "act" and isinstance(first, dict) and first.get("op") in ("open_app", "find", "wait", "done"):
+        name, args = str(first["op"]), {k: v for k, v in first.items() if k != "op"}
+    if name in ("open_app", "find"):
+        slot = "name" if name == "open_app" else "text"
+        args = {slot: str(args.get(slot) or next(iter(args.values()), ""))}
     if name == "act":
         steps = _steps(args.get("steps"))
         if not steps:
@@ -158,8 +270,9 @@ class Session:
         self.frame: bytes | None = None
         self.did: list[str] = []
         self.earlier: dict[str, str] = {}                   # page address -> what it said
-        self.last, self.notes = "", []
+        self.last, self.notes, self.past = "", [], ""
         self.open: tuple[str, str] | None = None            # the call that waits for its result
+        self.board, self.listed = False, []
         self.wake, self.n, self.misses = asyncio.Event(), 0, 0
 
     # What Nyx sends -------------------------------------------------------------------------------------------------
@@ -170,6 +283,8 @@ class Session:
             m = re.search(r"\nVisible controls: (.*?)(?=\n|$)", text, re.S)
             if m:
                 self.controls = _names(m[1])
+                past = re.search(r"\n(This (?:request follows|CONTINUES).*?)(?=\nText cursor now|$)", text, re.S)
+                self.past = past[1][:1500] if past else ""
             elif not text.startswith("Goal:"):
                 self.notes.append(text[:400])
             self.ready()
@@ -208,6 +323,7 @@ class Session:
                 self.earlier.pop(before, None)
                 self.earlier[before] = " | ".join(self.said(self.screen))[:3000]
             self.screen = now
+        self.board = "grid_on_screen" in r
         what = self.open[1] if self.open else name
         ok = r.get("ok") is not False and not str(r.get("status", "")).startswith(("refused", "repeat", "not_"))
         change = r.pop("text_changed", None) or {}
@@ -215,6 +331,9 @@ class Session:
         # "Link:Cart (2)" is new where "Link:Cart (0)" was: often the only sign that it worked.
         came = [c for c in self.controls if c not in were and re.search(r"\(\d+\)|^(Btn|Link|Tab):", c)][:4] + came if were else came
         came = [c for c in came if not c.startswith("Address and search bar")]
+        cursor = re.match(r"blinking in '(.+?)'", str(r.get("text_cursor") or ""))
+        if cursor and "type" not in what:
+            came.append(f"the cursor is in {cursor[1]}, type now")
         self.did.append(f"{what} -> " + ((f"worked, now: {'; '.join(came)[:220]}" if came else "nothing new appeared") if ok else
                                          "DID NOT WORK: " + str(r.get("message") or r.get("reason") or r.get("status") or "")[:200]))
         for k in ("goal", "done_so_far", "window_when_asked", "next", "screen", "steps", "ok", "text_cursor", "focused_now",
@@ -233,22 +352,37 @@ class Session:
     def prompt(self) -> list[dict[str, str]]:
         controls = [c for c in self.controls if not self.HIDE.match(c)]
         controls.sort(key=lambda c: ":" not in c.split(" ")[0])         # things to press first, plain text last
+        if SHORT:                                           # what can be pressed; the plain text is in SCREEN NOW already
+            controls = [c for c in controls if ":" in c.split(" ")[0]][:160]
+            self.listed = controls
         here = self.page(self.screen)
         part = [f"REQUEST: {self.goal}"]
+        if self.past:
+            part.append("WHAT HE ASKED BEFORE (it explains words like it, that, again):\n" + self.past)
         if self.did:
             part.append("DONE SO FAR:\n" + "\n".join(f"{i}. {d}" for i, d in list(enumerate(self.did, 1))[-14:]))
         old = [f"[{k}] {v}" for k, v in self.earlier.items() if k and k != here and v]
         if old:
             part.append("READ EARLIER:\n" + "\n".join(old)[-MOST_EARLIER:])
         part.append(f"SCREEN NOW ({here}):\n" + "\n".join(self.said(self.screen))[:MOST_TEXT])
-        part.append("CONTROLS: " + ", ".join(controls)[:MOST_CONTROLS])
+        part.append("CONTROLS:\n" + "\n".join(f"{i} {c}" for i, c in enumerate(controls, 1)) if SHORT else
+                    "CONTROLS: " + ", ".join(controls)[:MOST_CONTROLS])
         if self.last:
             part.append("LAST RESULT: " + self.last)
         if self.notes:
             part.append("NOTE: " + " ".join(self.notes[-2:]))
-        part.append(f"REQUEST again: {self.goal}\nIs every part of it done? Then call done. Otherwise make the next call.")
-        return [{"role": "system", "content": SYSTEM + time.strftime("\nToday is %A %d %B %Y.")},
+        part.append(f"REQUEST again: {self.goal}" + (
+            "\nCommands:" if SHORT else "\n" "Is every part of it done? Then call done. Otherwise make the next call."))
+        return [{"role": "system", "content": (SYSTEM_SHORT if SHORT else SYSTEM) + time.strftime("\nToday is %A %d %B %Y.")},
+                *([m for q, a in SHOWN for m in ({"role": "user", "content": q + "\n\n" + q.split("\n")[0].replace("REQUEST", "REQUEST again") + "\nCommands:"}, {"role": "assistant", "content": a})] if SHORT else []),
                 {"role": "user", "content": "\n\n".join(part)}]
+
+    def needs_eyes(self) -> bool:
+        """Names say it all on most pages. He looks when there are few of them, on a board or canvas, or when stuck."""
+        named = sum(":" in c.split(" ")[0] and not self.HIDE.match(c) for c in self.controls)
+        return (not SHORT or PICTURE == "1" or PICTURE != "0" and (
+            named < 12 or self.board or self.misses > 0 or bool(self.did) and ("DID NOT WORK" in self.did[-1] or "nothing new" in self.did[-1])
+            or bool(LOOKS.search(self.goal))))
 
     def picture(self) -> str | None:
         if not self.frame or PIXELS <= 0:
@@ -263,7 +397,8 @@ class Session:
         return base64.b64encode(out.getvalue()).decode()
 
     def ask(self, heat: float) -> str:
-        body = json.dumps({"messages": self.prompt(), "image": self.picture(), "tools": TOOLS, "most": 420, "heat": heat}).encode()
+        body = json.dumps({"messages": self.prompt(), "image": self.picture() if self.needs_eyes() else None,
+                           "tools": None if SHORT else TOOLS, "most": 260 if SHORT else 420, "heat": heat}).encode()
         with urllib.request.urlopen(urllib.request.Request(f"{nyx1_eye.URL}/say", body), timeout=40) as r:
             return r.read().decode("utf8", "replace")
 
@@ -275,7 +410,8 @@ class Session:
             start = time.perf_counter()
             text = await asyncio.to_thread(self.ask, .5 if self.misses else 0.)
             took = round((time.perf_counter() - start) * 1000)
-            got = parse(text)
+            got = (parse_short(text, self.listed) if SHORT else None) or parse(text)
+            text = re.sub(r"<think>.*?</think>\s*", "", text, flags=re.S)
             thought = re.split(r"<tool_call>|<function=|\{", text, maxsplit=1)[0].strip()
             self.log(f"[nyx-1 brain] {took} ms | {(thought if got else text)[:300]!r}")
             if (run := runlog.current()) is not None:
@@ -283,7 +419,7 @@ class Session:
             if got is None:
                 self.misses += 1
                 if self.misses < 3:
-                    self.notes.append("Your last reply had no valid tool call. Reply with exactly one.")
+                    self.notes.append("Your last reply had no valid tool call. Reply with exactly one." if not SHORT else "That was no command. Answer only with commands like c4.")
                     self.wake.set()
                     continue
                 got = ("done", {"summary": thought[:400] or "I could not work out the next step."})
@@ -296,14 +432,40 @@ class Session:
                      tool_call=NS(function_calls=[NS(id=f"nyx1_{self.n}", name=name, args=args)]))
 
 
+def look(frame: bytes | None, words: str, most: int = 60) -> str:
+    """One question about one picture, with nothing of the task's own talk in it."""
+    s = Session("")
+    s.frame = frame
+    body = json.dumps({"messages": [{"role": "user", "content": words}], "image": s.picture(), "most": most}).encode()
+    with urllib.request.urlopen(urllib.request.Request(f"{nyx1_eye.URL}/say", body), timeout=30) as r:
+        return re.sub(r"<think>.*?</think>\s*", "", r.read().decode("utf8", "replace"), flags=re.S).strip()
+
+
+async def check(goal: str, frame: bytes | None, text: str, steps: Any = (), answer: str = "", **_: Any) -> dict[str, Any] | None:
+    """end_check.check for him: is what was asked on the screen? Asked fresh, without what he claimed."""
+    try:
+        said = await asyncio.to_thread(look, frame, (
+            f"The user asked: {goal}\nText on the screen: {text[:3000]}\nLook at the picture carefully. Say first what it shows of "
+            "exactly the thing that was asked for, for example the highest number on the board. Then end with YES if the "
+            "picture shows that it was reached, or NO if it does not."), 120)
+    except OSError:
+        return None
+    ends = re.findall(r"\b(YES|NO)\b", said)
+    if not ends:
+        return None
+    return {"done": ends[-1] == "YES", "missing": "" if ends[-1] == "YES" else re.sub(r"\s*\bNO\b\W*$", "", said)[:300]}
+
+
 class connect:
     """async with connect(goal) as session: ... Loads him first if he is not in memory yet."""
     def __init__(self, goal: str, log: Any = print, status: Any = None) -> None:
         self.goal, self.log, self.status = goal, log, status
 
     async def __aenter__(self) -> Session:
-        for k in ("SLIP_END_CHECK", "SLIP_END_CHECK_TARGETS", "SLIP_GOAL_WATCH", "SLIP_PLANNER"):
+        import end_check
+        for k in ("SLIP_GOAL_WATCH", "SLIP_PLANNER"):
             os.environ[k] = "0"                             # those ask Gemini
+        end_check.check, end_check.prewarm = check, lambda *_: None      # and he checks the screen himself
         if not nyx1_eye.running():
             if self.status:
                 self.status("working", "Loading nyx-1 (about 30 seconds)")

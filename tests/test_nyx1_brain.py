@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nyx"))
-from nyx1_brain import Session, parse
+from nyx1_brain import Session, parse, parse_short
 
 
 def call(inner):
@@ -19,12 +19,53 @@ class Parse(unittest.TestCase):
                          ("act", {"steps": [{"op": "click", "target_label": "Btn:Save"}]}))
         self.assertEqual(parse('{"name":"done","arguments":{"summary":"3 left"}}'), ("done", {"summary": "3 left"}))
 
+    def test_keys(self):
+        steps = lambda raw: [x["keys"] for x in parse(call(f'<function=act>\n<parameter=steps>\n{raw}\n</parameter>\n</function>'))[1]["steps"]]
+        self.assertEqual(steps('[{"op":"key","keys":"arrow_up"}]'), ["up"])
+        self.assertEqual(steps('[{"op":"key","keys":"up, left ArrowDown"}]'), ["up", "left", "down"])
+        self.assertEqual(steps('[{"op":"key","keys":"ctrl+shift+n"},{"op":"key","keys":"enter"}]'), ["ctrl+shift+n", "enter"])
+        self.assertEqual(steps('["key","up","key","left"]'), ["up", "left"])
+
+    def test_names_are_words(self):
+        self.assertEqual(parse(call("<function=open_app>\n<parameter=name>\n2048\n</parameter>\n</function>")), ("open_app", {"name": "2048"}))
+        self.assertEqual(parse(call('<function=act>\n<parameter=steps>\n[{"op":"open_app","name":"2048"}]\n</parameter>\n</function>')),
+                         ("open_app", {"name": "2048"}))
+
     def test_not_a_call(self):
         for bad in ("I am done.", call("<function=format_disk>\n</function>"), call("<function=act>\n<parameter=steps>\n[]\n</parameter>\n</function>")):
             self.assertIsNone(parse(bad))
 
 
+class Short(unittest.TestCase):
+    C = ["Edit:Name", "Cmb:Country", "Btn:Save", "Link:Inbox", "Link:Spam"]
+
+    def ops(self, text):
+        got = parse_short(text, self.C)
+        return got and [(s["op"], s.get("target_label") or s.get("text") or s.get("keys") or s.get("scroll_delta")) for s in got[1]["steps"]]
+
+    def test_steps(self):
+        self.assertEqual(self.ops('c1 "Ada"\nc2 "Portugal"\nc3'), [("click", "Edit:Name"), ("type", "Ada"), ("click", "Cmb:Country"),
+                                                                  ("click", "Item:Portugal"), ("click", "Btn:Save")])
+        self.assertEqual(self.ops("k up left up"), [("key", "up"), ("key", "left"), ("key", "up")])
+        self.assertEqual(self.ops("c3 click control 3"), [("click", "Btn:Save")])
+
+    def test_stops_where_the_numbers_end(self):
+        self.assertEqual(self.ops("c4\nc5"), [("click", "Link:Inbox")])
+        self.assertIsNone(self.ops("c9"))
+        self.assertIsNone(self.ops("I think it is done"))
+
+    def test_done(self):
+        self.assertEqual(parse_short('done "It costs $5"', self.C), ("done", {"summary": "It costs $5"}))
+        self.assertEqual(self.ops('c3\ndone "saved"'), [("click", "Btn:Save")])       # he sees the result first
+
+
 class Memory(unittest.TestCase):
+    def test_what_was_asked_before(self):
+        s = Session("start a new game and get to it")
+        asyncio.run(s.send_realtime_input(text="rules\nVisible controls: Btn:A\nThis request follows earlier ones (last 5 s ago):\n- asked "
+                                               "'get to a tile of 128'\nText cursor now: none"))
+        self.assertIn("tile of 128", s.prompt()[1]["content"])
+
     def test_controls_and_pages(self):
         s = Session("order it")
         asyncio.run(s.send_realtime_input(text="rules\nVisible controls: Btn:A, Link:Cart (0)\nText cursor now: none"))
