@@ -116,6 +116,43 @@ class Memory(unittest.TestCase):
         self.assertTrue(s.failed([{"op": "type", "text": "the sun sets here"}]))
         self.assertFalse(s.failed([{"op": "type", "text": "Okavango"}]))
 
+    def test_words_never_press_a_button(self):
+        s = Session("play this game", lambda *_: None)
+        s.listed = ["Btn:Open menu", "Btn:Next"]
+        said = iter(['c1 "Okavango"', "c2"])
+        s.ask = lambda heat: next(said)
+        self.assertEqual(s.decide(0.)[1], ("act", {"steps": [{"op": "click", "target_label": "Btn:Next"}]}))
+        s.ask = lambda heat: 'c1 "Okavango"'                                 # he insists: wait, press nothing
+        self.assertEqual(s.decide(0.)[1][0], "wait")
+        s.listed = ["Btn:Open menu", "Edit:Address and search bar", "Edit:Your answer"]
+        self.assertEqual(s.decide(0.)[1][1]["steps"][0]["target_label"], "Edit:Your answer")
+
+    def test_a_button_that_leaves_the_site_is_an_ad(self):
+        s = Session("play this game", lambda *_: None)
+        s.controls = ["Btn:cbb", "Btn:Why this Ad? x", "Edit:Your answer"]
+        s.screen = ['Address and search bar = "game.test"', "Name a river"]
+        s.open = ("act", "click Btn:cbb")
+        s.result("act", {"ok": True, "screen_text_now": ['Address and search bar = "shop.test/x"', "Buy"], "visible_controls": s.controls})
+        self.assertIn("Btn:cbb", s.away)
+
+    def test_in_a_game_only_its_own_buttons(self):
+        s = Session("play this game", lambda *_: None)
+        s.controls = ["Btn:Back", "Edit:Address and search bar", "Btn:Open menu", "Btn:Close menu", "Btn:Next", "Tab:Game"]
+        here = 'Address and search bar = "game.test"'
+        s.screen = [here, "Ready?"]
+        s.prompt()
+        self.assertEqual(s.listed[0], "Btn:Close menu")
+        self.assertEqual(len(s.listed), 6)                                   # not in the game yet: everything, its own first
+        s.open = ("act", "click Btn:Start")
+        s.result("act", {"ok": True, "screen_text_now": [here, "Round 1"], "visible_controls": s.controls})
+        s.prompt()
+        self.assertEqual(s.listed, ["Btn:Close menu", "Btn:Next"])
+        s.screen = ['Address and search bar = "shop.test"']                  # thrown out: the way back is there again
+        s.prompt()
+        self.assertIn("Tab:Game", s.listed)
+        s.screen, s.controls, s.fields = [here, "3"], ["Btn:Back", "Btn:Open menu"], True
+        self.assertEqual(s.decide(0.)[1][0], "wait")
+
     def test_the_last_check_agrees(self):
         _won["g"] = time.monotonic()
         self.assertTrue(asyncio.run(check("g", None, ""))["done"])

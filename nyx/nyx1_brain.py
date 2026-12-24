@@ -62,12 +62,14 @@ Rules:
 - Facts about the user's own things (orders, mails, prices) come from the pages, exactly as written. Open the page that has them.
 - When the screen asks YOU something (a quiz, a word game, "name a ..."), answer from your own knowledge: one real answer to that
   question, typed and submitted. Never type other words that stand on the screen. If it is not accepted, give a different one.
-- Fill each field once per answer.
+- Fill each field once per answer. Look the number up in CONTROLS every time: it is different on every screen.
+- Never touch ads or anything about privacy, offers or other products. If you land on another site, click the Tab you came from.
+- When a round is over, click the button that goes on (Next, Continue, ...).
 - For a website, fill the address bar and press enter. In a game send 8 moves at a time until the picture shows what was asked."""
 SHOWN = [
     ("REQUEST: Book table 4 for Lena Voss at 19:30 and tell me the booking code.\n\nDONE SO FAR:\n1. click Link:Table 4 -> worked, now: Book this table"
      "\n\nSCREEN NOW (tables.test/4):\nBook this table\nGuest = \"\"\nTime = \"18:00\" (dropdown: click it to see its choices)\n\n"
-     "CONTROLS:\n1 Link:All tables\n2 Edit:Guest\n3 Cmb:Time\n4 Btn:Book", 'c2 "Lena Voss"\nc3 "19:30"\nc4'),
+     "CONTROLS:\n1 Link:All tables\n2 Btn:Help\n3 Edit:Guest\n4 Link:Menu\n5 Cmb:Time\n6 Btn:Clear\n7 Btn:Book", 'c3 "Lena Voss"\nc5 "19:30"\nc7'),
     ("REQUEST: Book table 4 for Lena Voss at 19:30 and tell me the booking code.\n\nDONE SO FAR:\n1. click Link:Table 4 -> worked, now: Book this table\n"
      "2. click Edit:Guest; type Lena Voss; click Cmb:Time; click Item:19:30; click Btn:Book -> worked, now: Booked. Your code is KR-82\n\n"
      "SCREEN NOW (tables.test/ok):\nBooked. Your code is KR-82\n\nCONTROLS:\n1 Link:All tables\n2 Btn:Print", 'done "Table 4 is booked for 19:30. The code is KR-82."'),
@@ -78,7 +80,9 @@ SHOWN = [
      "k right right down down right down right right"),
     ("REQUEST: Play this word game and give rare answers.\n\nDONE SO FAR:\n1. click Btn:Play -> worked, now: Name a river; Go deep!\n"
      "2. click Edit:Answer; type Nile; click Btn:Send -> worked, now: Nile: too common\n\nSCREEN NOW (words.test):\nName a river\nGo deep!\n"
-     "Nile: too common\nTime 14\nAnswer = \"Nile\"\n\nCONTROLS:\n1 Edit:Answer\n2 Btn:Send", 'c1 "Okavango"\nc2'),
+     "Nile: too common\nTime 14\nAnswer = \"Nile\"\n\nCONTROLS:\n1 Btn:Menu\n2 Btn:Sound\n3 Link:Shop now\n4 Edit:Answer\n5 Btn:Close ad", 'c4 "Okavango"\nk enter'),
+    ("REQUEST: Play this word game and give rare answers.\n\nDONE SO FAR:\n1. click Edit:Answer; type Okavango; k enter -> worked, now: Okavango: +40"
+     "\n\nSCREEN NOW (words.test):\nROUND 1 OF 5\nOkavango: +40\n\nCONTROLS:\n1 Btn:Menu\n2 Btn:Sound\n3 Link:Shop now\n4 Btn:Continue", "c4"),
 ]
 
 
@@ -197,6 +201,8 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
             label = name(m["n"])
             if label is None:
                 break
+            if not label.startswith(("Edit:", "Cmb:")):
+                said = ""                                   # words cannot be typed into a button or a tab
             if said and m["op"].lower() == "c" and label in filled:
                 continue                                    # a second text for the same field would only wipe the first
             filled.add(label if said else "")
@@ -219,6 +225,19 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
         elif m["s"]:
             steps.append({"op": "scroll", "scroll_delta": -5 if m["s"].lower() == "down" else 5})
     return ("act", {"steps": steps[:8]}) if steps else None
+
+
+def misplaced(text: str, controls: list[str]) -> str:
+    """The words he wanted to type into something that takes no words ('c3 "Okavango"' where 3 is a menu button)."""
+    for line in text.splitlines():
+        m = re.match(r'\s*c\s*(\d+)\s+"?([^"]+)"?\s*$', line, re.I)
+        if m:
+            label = controls[int(m[1]) - 1] if 0 < int(m[1]) <= len(controls) else "?"
+            if not label.startswith(("Edit:", "Cmb:")) and m[2].strip().lower() not in label.lower():
+                return m[2].strip()
+        if line.strip():
+            break                                           # only the first line: the later ones follow from it
+    return ""
 
 
 def parse(text: str) -> tuple[str, dict[str, Any]] | None:
@@ -273,6 +292,20 @@ def _step(s: dict[str, Any]) -> str:
     return f"{s.get('op')} {what}".strip()[:90]
 
 
+ADS = re.compile(r"^(?:\w{3,4}:)?\s*(?:cbb|aw\d+|Click Here|Report|Advert.*|About this Ad|Why this Ad.*|Seen this ad.*|Not interested in this ad|Ad (?:covered|was).*|"
+                 r"Already bought this|Privacy Notificat.*|Opt Out.*|Ad ?Choices.*|Close ad|Skip ad.*|Stop seeing.*|Thank you for reporting the ad.*|"
+                 r"Third-party cookies.*|SafeFrame.*|Update Privacy.*)$", re.I)
+
+
+BROWSER = re.compile(r"^(?:Tab:|Edit:Address and search bar|Btn:(?:Back|Forward|New Tab|Incognito)$)", re.I)
+ASIDE = re.compile(r"^(?:Btn|Link):(?:(?:open|show|toggle|turn)\s+)?(?:menu|settings?|sounds?|music|mute|theme|dark mode|wardrobe|help|share|"
+                   r"privacy|terms|cookies?|log ?in|sign ?(?:in|up)|feedback)\b", re.I)
+
+
+def _host(page: str) -> str:
+    return re.sub(r"^www\.", "", re.split(r"[/?#]", page.split("://")[-1])[0]).lower()
+
+
 class Session:
     """The part of a Gemini Live session that v2_stream uses."""
     brain = NAME
@@ -289,6 +322,8 @@ class Session:
         self.earlier: dict[str, str] = {}                   # page address -> what it said
         self.last, self.notes, self.past = "", [], ""
         self.open: tuple[str, str] | None = None            # the call that waits for its result
+        self.home, self.fields = "", False                  # the game's site, and whether it is one you type in
+        self.away: set[str] = set()                         # buttons that turned out to be ads
         self.ideas: dict[str, list[str]] = {}
         self.tried: set[str] = set()                        # answers he gave in a quiz
         self.board, self.listed, self.turns, self.grid, self.moved = False, [], 0, "", False
@@ -338,6 +373,14 @@ class Session:
         now = r.pop("screen_text_now", None)
         if isinstance(now, list):
             before, after = self.page(self.screen), self.page(now)
+            host = _host
+            pressed = [x[6:] for x in (self.open[1] if self.open else "").split("; ") if x.startswith("click ")]
+            if (self.screen and host(before) and host(after) and host(before) != host(after) and pressed
+                    and pressed[-1].startswith("Btn:") and "address" not in (self.open or ("", ""))[1].lower()):
+                self.away.add(pressed[-1])                  # a button that throws you onto another site is an ad
+                self.notes.append(f"'{pressed[-1]}' was an ad and opened {host(after)}. Go back to the tab of {host(before)}.")
+            if not self.home and host(before) and host(before) == host(after) and pressed and pressed[-1].startswith("Btn:") and QUIZ.search(self.goal):
+                self.home = host(after)                     # he pressed something and stayed: this is where the game is
             if self.screen and before != after:             # leaving a page: keep what it said
                 self.earlier.pop(before, None)
                 self.earlier[before] = " | ".join(self.said(self.screen))[:3000]
@@ -378,14 +421,21 @@ class Session:
         return next((str(t).split("=", 1)[1].strip(' "') for t in lines if str(t).startswith("Address and search bar")), "")
 
     def said(self, lines: list[str]) -> list[str]:
-        return [str(t) for t in lines if not self.HIDE.match(str(t)) and not str(t).startswith("Address and search bar")]
+        return [str(t) for t in lines if not self.HIDE.match(str(t)) and not ADS.match(str(t)) and not str(t).startswith("Address and search bar")]
 
     # What he reads --------------------------------------------------------------------------------------------------
     def prompt(self) -> list[dict[str, str]]:
-        controls = [c for c in self.controls if not self.HIDE.match(c)]
+        controls = [c for c in self.controls if not self.HIDE.match(c) and not ADS.match(c) and c not in self.away]
         controls.sort(key=lambda c: ":" not in c.split(" ")[0])         # things to press first, plain text last
         if SHORT:                                           # what can be pressed; the plain text is in SCREEN NOW already
-            controls = [c for c in controls if ":" in c.split(" ")[0]][:160]
+            controls = [c for c in controls if ":" in c.split(" ")[0]]
+            if QUIZ.search(self.goal):                      # he favours what is at the top: there the game itself, not its menu
+                controls.sort(key=lambda c: 2 if ASIDE.match(c) else 1 if BROWSER.match(c) else 0)
+                if self.home and _host(self.page(self.screen)) == self.home:         # in the game: only the game's own controls
+                    controls = [c for c in controls if not ASIDE.match(c) and not BROWSER.match(c)
+                                and not (c.startswith("Link:") and "new tab" in c.lower())]
+                    self.fields = self.fields or any(c.startswith("Edit:") for c in controls)
+            controls = controls[:160]
             self.listed = controls
         here = self.page(self.screen)
         part = [f"REQUEST: {self.goal}"]
@@ -517,6 +567,33 @@ class Session:
             return raw.decode("utf8", "replace")
 
     # What Nyx reads -------------------------------------------------------------------------------------------------
+    def decide(self, heat: float) -> tuple[str, tuple[str, dict[str, Any]] | None]:
+        """His next command. Words aimed at a button go to the page's one field, or he is asked again without them."""
+        if SHORT and self.home and self.fields:
+            self.prompt()
+            if not self.listed:                             # between two rounds there is nothing to press: no need to ask him
+                return "wait 1", ("wait", {"seconds": 1.0})
+        text = self.ask(heat)
+        words = misplaced(text, self.listed) if SHORT else ""
+        if words:
+            fields = [c for c in self.listed if c.startswith("Edit:") and not re.search(r"address and search", c, re.I)]
+            if len(fields) == 1:
+                return text, ("act", {"steps": [{"op": "click", "target_label": fields[0]}, {"op": "type", "text": words}]})
+            if not fields:
+                kept, self.notes = self.notes, self.notes + [
+                    "This screen has NO text field now, so nothing can be typed. Click the button that goes on to the next part, "
+                    "or answer: wait 1"]
+                text = self.ask(heat)
+                self.notes = kept
+                if misplaced(text, self.listed):            # still: do nothing for a moment rather than press a wrong button
+                    return text, ("wait", {"seconds": 1.0})
+        got = (parse_short(text, self.listed) if SHORT else None) or parse(text)
+        site = re.search(r"\b(?:https?://)?((?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?)", self.goal, re.I)
+        if (got and got[0] == "act" and [s.get("target_label") for s in got[1]["steps"]] == ["Edit:Address and search bar"]
+                and site and _host(site[1]) != _host(self.page(self.screen))):       # he opened the bar for the site he was given
+            got[1]["steps"] += [{"op": "type", "text": site[1].rstrip(".,")}, {"op": "key", "keys": "enter"}]
+        return text, got
+
     async def receive(self):
         while True:
             await self.wake.wait()
@@ -526,10 +603,10 @@ class Session:
                 _won[self.goal] = time.monotonic()
                 have = next((str(t) for t in self.screen if counted(self.goal, [t])), "")
                 text = f'done "Reached it{": " + have.replace(" | ", " ") if have else ""}."'
+                got = parse_short(text, self.listed)
             else:
-                text = await asyncio.to_thread(self.ask, .5 if self.misses else 0.)
+                text, got = await asyncio.to_thread(self.decide, .5 if self.misses else 0.)
             took = round((time.perf_counter() - start) * 1000)
-            got = (parse_short(text, self.listed) if SHORT else None) or parse(text)
             text = re.sub(r"<think>.*?</think>\s*", "", text, flags=re.S)
             thought = re.split(r"<tool_call>|<function=|\{", text, maxsplit=1)[0].strip()
             mine = self.own_answer(got) if SHORT else None
@@ -537,6 +614,8 @@ class Session:
                 better = await asyncio.to_thread(self.think_up)
                 if better:
                     mine["text"] = better
+                    at = got[1]["steps"].index(mine)        # Enter sends it: the button may not be on the list yet
+                    got[1]["steps"] = got[1]["steps"][:at + 1] + [{"op": "key", "keys": "enter"}]
                     self.tried.add(better.lower())
             self.stuck = getattr(self, "stuck", 0)
             if SHORT and got and got[0] == "act" and self.failed(got[1]["steps"]) and self.stuck < 3:
