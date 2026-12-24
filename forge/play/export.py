@@ -41,6 +41,7 @@ def rows(files, part, rng, longest=2.2):
             why["long run"] += 1
             continue
         rescue = any(s.get("by") == "him" for s in r["steps"])
+        first = next((k for k, s in enumerate(r["steps"]) if s.get("by") != "him"), 0)
         for k, s in enumerate(r["steps"]):
             if s.get("by") == "him":                        # his own steps before the rescue may be the mistake
                 continue
@@ -49,7 +50,7 @@ def rows(files, part, rng, longest=2.2):
             if s.get("stuck") or "DID NOT WORK" in res or ("nothing new" in res and not s["wrote"].startswith(("s ", "k "))):
                 why["step that did nothing"] += 1
                 continue
-            out.append(dict(messages=[{"role": "system", "content": system(rng)}, {"role": "user", "content": s["read"]}], wrote=re.sub(r"^wait \d+$", "wait 1", s["wrote"], flags=re.M), weight=1.5 if last or rescue else 1., app=r["app"]))
+            out.append(dict(messages=[{"role": "system", "content": system(rng)}, {"role": "user", "content": s["read"]}], wrote=re.sub(r"^wait \d+$", "wait 1", s["wrote"], flags=re.M), weight=2. if rescue and k < first+2 else 1.5 if last else 1., app=r["app"]))
     return out, len(ok), why
 
 

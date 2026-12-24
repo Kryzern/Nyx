@@ -18,11 +18,18 @@ def _words(t: str) -> str:
 MADE: set[str] = set()                                      # names made here, so that shortening keeps their end
 
 
-def for_window(cands: tuple) -> tuple:
-    """The same for what Nyx read from a window. Commas go too: names travel as a list with commas between them."""
+OWN = {"close", "minimize", "maximize", "restore"}           # the window's own buttons
+BAR = 60                                                    # how far down the title bar and the tabs reach
+
+
+def for_window(cands: tuple, top: float | None = None) -> tuple:
+    """The same for what Nyx read from a window. Commas go too: names travel as a list with commas between them.
+    top: where the window begins. Its own Close keeps its plain name, because the guards that keep the window open know it by
+    that (12-24: as 'Close (no. 1)' it got past them and the browser was shut); a Close on the page becomes 'Close (page)'."""
     import dataclasses
     plain = [" ".join(c.label.replace(",", " ").split()) for c in cands]
-    press = [i for i, c in enumerate(cands) if str(c.control_type) in PRESS and c.enabled and plain[i]]
+    own = {i for i, c in enumerate(cands) if top is not None and plain[i].casefold() in OWN and c.bounds[1] - top < BAR}
+    press = [i for i, c in enumerate(cands) if str(c.control_type) in PRESS and c.enabled and plain[i] and i not in own]
     says = [(plain[i], c.bounds) for i, c in enumerate(cands) if str(c.control_type) in TEXTS and plain[i]]
     new = tell_apart([(f"{cands[i].control_type}:{plain[i]}", cands[i].bounds) for i in press], says)
     for i, name in zip(press, new):
@@ -30,6 +37,11 @@ def for_window(cands: tuple) -> tuple:
         if name != plain[i]:
             MADE.add(name)
             plain[i] = name
+    taken = {plain[i].casefold() for i in own}
+    for i in press:
+        if plain[i].casefold() in taken:
+            plain[i] = f"{plain[i]} (page)"
+            MADE.add(plain[i])
     return tuple(c if p == c.label else dataclasses.replace(c, label=p) for c, p in zip(cands, plain))
 
 

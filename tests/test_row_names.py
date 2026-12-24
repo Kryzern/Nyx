@@ -53,5 +53,31 @@ class RowNames(unittest.TestCase):
         self.assertTrue(elide_label(long).endswith("(Oak table large)"))
 
 
+class WindowButtons(unittest.TestCase):
+    def names(self, *extra):
+        import dataclasses
+        import row_names
+
+        @dataclasses.dataclass(frozen=True)
+        class C:
+            label: str
+            bounds: tuple
+            control_type: str = "50000"
+            enabled: bool = True
+        cands = (C("Close", (1870, 100, 1916, 130)), C("Minimize", (1780, 100, 1826, 130)), *(C(*e) for e in extra))
+        return [c.label for c in row_names.for_window(cands, 100)]
+
+    def test_the_windows_own_close_is_never_renamed(self):
+        self.assertEqual(self.names(("Close", (900, 400, 960, 430))), ["Close", "Minimize", "Close (page)"])
+
+    def test_two_on_the_page(self):
+        got = self.names(("Close", (900, 400, 960, 430)), ("Close", (900, 700, 960, 730)))
+        self.assertEqual(got[0], "Close")
+        self.assertEqual(len(set(got)), 4)
+
+    def test_alone(self):
+        self.assertEqual(self.names(("Save", (900, 400, 960, 430))), ["Close", "Minimize", "Save"])
+
+
 if __name__ == "__main__":
     unittest.main()

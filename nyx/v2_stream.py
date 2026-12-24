@@ -4550,7 +4550,12 @@ class StreamAgent:
             cands = annotate_row_context(cands)
         if os.environ.get("SLIP_ROW_NAMES", "0") != "0":
             import row_names
-            cands = row_names.for_window(cands)
+            try:
+                import win32gui
+                top = win32gui.GetWindowRect(self.root)[1]
+            except Exception:
+                top = min(c.bounds[1] for c in cands)
+            cands = row_names.for_window(cands, top)
         if os.environ.get("SLIP_CONTROL_ORDER", "1") == "0":
             return cands, format_uia_control_list(cands)
         key = lambda c: (str(c.control_type), " ".join(c.label.split()).casefold())
