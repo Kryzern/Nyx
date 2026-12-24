@@ -1,0 +1,52 @@
+"""Passed runs -> training steps. python export.py OUT.jsonl RUNS.jsonl... [--part train|held]"""
+import collections, datetime, json, pathlib, random, re, sys
+sys.path.insert(0, "F:/Slipstream/nyx")
+import nyx1_brain as brain
+from student import HELD
+
+
+def system(rng):
+    d = datetime.date(2026, 1, 1)+datetime.timedelta(days=rng.randrange(900))
+    return brain.SYSTEM_PLAN+d.strftime(" Today is %A %d %B %Y.")
+
+
+def rows(files, part, rng, longest=2.2):
+    """Of several passed runs of one task on one site, the long ones teach detours: keep runs near the shortest."""
+    runs = []
+    for f in map(pathlib.Path, files):
+        look = f.with_suffix(".audit.json")
+        bad = json.loads(look.read_text()) if look.exists() else {}
+        runs += [json.loads(l) for i, l in enumerate(open(f, encoding="utf8")) if not bad.get(str(i))]
+    ok = [r for r in runs if r["ok"] and HELD(r["app"]) == (part == "held")]
+    best = collections.defaultdict(lambda: 99)
+    for r in ok:
+        best[r["app"], r["task"]] = min(best[r["app"], r["task"]], len(r["steps"]))
+    out, why = [], collections.Counter()
+    for r in ok:
+        if not any(s.get("by") == "him" for s in r["steps"]) and len(r["steps"]) > max(3, best[r["app"], r["task"]]*longest):
+            why["long run"] += 1
+            continue
+        rescue = any(s.get("by") == "him" for s in r["steps"])
+        for k, s in enumerate(r["steps"]):
+            if s.get("by") == "him":                        # his own steps before the rescue may be the mistake
+                continue
+            last = k == len(r["steps"])-1
+            res = s.get("result", "")
+            if s.get("stuck") or "DID NOT WORK" in res or ("nothing new" in res and not s["wrote"].startswith(("s ", "k "))):
+                why["step that did nothing"] += 1
+                continue
+            out.append(dict(messages=[{"role": "system", "content": system(rng)}, {"role": "user", "content": s["read"]}], wrote=re.sub(r"^wait \d+$", "wait 1", s["wrote"], flags=re.M), weight=1.5 if last or rescue else 1., app=r["app"]))
+    return out, len(ok), why
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    part = args[args.index("--part")+1] if "--part" in args else "train"
+    files = [a for a in args[1:] if a.endswith(".jsonl")]
+    rng = random.Random(4)
+    out, n, why = rows(files, part, rng)
+    rng.shuffle(out)
+    with open(args[0], "w", encoding="utf8") as f:
+        for r in out:
+            f.write(json.dumps(r)+"\n")
+    print(f"{n} runs -> {len(out)} steps for {part}, on {len({r['app'] for r in out})} sites; left out {dict(why)}")

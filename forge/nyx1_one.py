@@ -26,6 +26,7 @@ BEST = "D:/nyx_data/phase12/keep/own3-219.pt"
 HELPER = Path("D:/nyx_data/talk/helper.safetensors")       # SpaceB-Lab/Qwen3.5-4B-DFlash2, Apache 2.0
 READS = (1,5,9,13,17,21,25,29)                              # nyx-1's layers the helper reads
 MASK,WINDOW,CHOICES = 248077,2048,16
+PLAN = Path(os.environ.get("NYX1_PLAN","D:/nyx_data/talk/plan.pt"))      # what he learned about planning; clicks never see it
 
 
 def times(x,w):
@@ -134,7 +135,7 @@ class One(Named):
     """`where`-style clicks and names come from the parent classes; `say` streams words."""
     SLOTS,AHEAD,SHORT = int(os.environ.get("NYX1_SLOTS",32768)),8,96
 
-    def __init__(self,init=BEST,fp8=True,helper=HELPER):
+    def __init__(self,init=BEST,fp8=True,helper=HELPER,plan=PLAN):
         super().__init__(init,fp8=fp8,head=True)
         self.free = threading.Event()                       # Cleared while a click needs the GPU
         self.free.set()
@@ -159,6 +160,39 @@ class One(Named):
         self.guessed,self.said,self.which = word(n-1),word(n),word(n,64)
         self.odds = new(n,64,t=torch.float32)
         self.graphs = None
+        self.learned = self._plan(plan) if plan and Path(plan).is_file() else None
+
+    # Planning ------------------------------------------------------------------------------------------------------
+    def _plan(self,path):
+        """The small extra weights of talk_train.py, joined the way the big tables are: {(layer, table): (down, up)}."""
+        ck,made,self.alone = torch.load(path,map_location="cuda",weights_only=True)["extra"],{},[]
+        for i,full in enumerate(self.kind):
+            part = "self_attn" if full else "linear_attn"
+            for table,names in (("mix",[f"{part}.{k}" for k in (("q_proj","k_proj","v_proj") if full else ("in_proj_qkv","in_proj_z"))]),
+                                ("mlp",["mlp.gate_proj","mlp.up_proj"]),("out",[f"{part}."+("o_proj" if full else "out_proj")]),("down",["mlp.down_proj"])):
+                pairs = [(ck[f"{i}.{n}.a"],ck[f"{i}.{n}.b"]) for n in names]
+                down,up = torch.cat([a for a,_ in pairs]),torch.block_diag(*[b.float() for _,b in pairs])
+                made[i,table] = down.bfloat16(),(2*up).bfloat16()
+                self.alone += [(self.layers[i].get_submodule(n),a.bfloat16(),(2*b.float()).bfloat16()) for n,(a,b) in zip(names,pairs)]
+        return made
+
+    def _more(self,i,table,x,y):
+        """y, what the big table made of x, plus what he learned."""
+        if self.learned is None:
+            return y
+        down,up = self.learned[i,table]
+        return y+F.linear(F.linear(x,down),up)
+
+    @contextmanager
+    def _planning(self):
+        """The same for the library's own pass over a long page."""
+        hooks = [m.register_forward_hook(lambda mod,args,out,a=a,b=b:out+F.linear(F.linear(args[0].to(a.dtype),a),b))
+                 for m,a,b in (self.alone if self.learned is not None else ())]
+        try:
+            yield
+        finally:
+            for h in hooks:
+                h.remove()
 
     def _join(self,layer,full):
         """One table for what shares an input. The layer's own tables become views of it, so clicks use the same memory."""
@@ -199,22 +233,24 @@ class One(Named):
 
     def _mixer(self,i,m,x):
         n,s,j = x.size(0),self.memory[i],self.joined[i]
-        y = times(x,j["mix"])
+        y = self._more(i,"mix",x,times(x,j["mix"]))
         s["raw"][0,3:].copy_(y[:,:8192])
         q = x.new_empty(1,n,16,128)
         taps(s["raw"][0],j["taps"],q,s["k"],s["v"])
         gates(x@j["ab"],m.A_log,m.dt_bias,s["g"],s["b"])
         o,_ = recur(q=q,k=s["k"],v=s["v"],g=s["g"],beta=s["b"],scale=128**-.5,initial_state=s["state"],use_qk_l2norm_in_kernel=True)
-        return times(m.norm(o.reshape(-1,128),y[:,8192:].reshape(-1,128)).reshape(n,-1),m.out_proj.packed[0])
+        o = m.norm(o.reshape(-1,128),y[:,8192:].reshape(-1,128)).reshape(n,-1)
+        return self._more(i,"out",o,times(o,m.out_proj.packed[0]))
 
     def _attend(self,i,a,x,slot,rope,hide):
-        n,y = x.size(0),times(x,self.joined[i]["mix"])
+        n,y = x.size(0),self._more(i,"mix",x,times(x,self.joined[i]["mix"]))
         q,gate = y[:,:8192].reshape(n,16,512).chunk(2,-1)
         K,V = self.kv[i]
         K[:,0].index_copy_(1,slot,turned(y[:,8192:9216].reshape(n,4,256),self.joined[i]["k"],*rope))
         V[:,0].index_copy_(1,slot,y[:,9216:].reshape(n,4,256).transpose(0,1))
         y = look(turned(q,self.joined[i]["q"],*rope),K[:,0],V[:,0],hide).transpose(0,1).reshape(n,-1)
-        return times(y*gate.reshape(n,-1).sigmoid(),a.o_proj.packed[0])
+        y = y*gate.reshape(n,-1).sigmoid()
+        return self._more(i,"out",y,times(y,a.o_proj.packed[0]))
 
     def _check(self):
         slot = self.start+torch.arange(self.AHEAD,device="cuda")
@@ -226,8 +262,14 @@ class One(Named):
         for i,layer in enumerate(self.layers):
             y = norm(x,self.joined[i]["before"])
             x = x+(self._attend(i,layer.self_attn,y,slot,rope,hide) if self.kind[i] else self._mixer(i,layer.linear_attn,y))
-            y = times(norm(x,self.joined[i]["after"]),self.joined[i]["mlp"])
-            x = x+multiply(swiglu(y),layer.mlp.down_proj.packed[0])
+            y = norm(x,self.joined[i]["after"])
+            wide,down = times(y,self.joined[i]["mlp"]),layer.mlp.down_proj.packed[0]
+            if self.learned is None:
+                x = x+multiply(swiglu(wide),down)
+            else:
+                gate,up = self._more(i,"mlp",y,wide).chunk(2,-1)
+                y = F.silu(gate)*up
+                x = x+self._more(i,"down",y,times(y,down))
             if i in READS:
                 seen.append(x)
         self.seen.copy_(torch.cat(seen,-1))
@@ -255,7 +297,8 @@ class One(Named):
         short,words.layers = words.layers,self.layers
         try:
             hooks = [self.layers[i].register_forward_hook(lambda m,a,out,i=i:seen.__setitem__(i,out)) for i in READS]
-            out = self.holo.net.model(**batch,use_cache=True)
+            with self._planning():
+                out = self.holo.net.model(**batch,use_cache=True)
         finally:
             words.layers = short
             for h in hooks:

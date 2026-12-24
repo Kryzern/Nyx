@@ -852,6 +852,19 @@ class DisplayDesk:
                 text = action.split(" ", 1)[1] if " " in action else ""
                 if not text:
                     return {"error": "empty type text"}
+                field = getattr(self, "expect_field", None)
+                if field and self._send is None and getattr(self, "execute", False):
+                    import date_field
+                    at = self._bg_root()
+                    if at:
+                        import bg_input
+                        wrong = date_field.fill(at, field, text, (lambda t: bg_input.type_text(at, t)) if getattr(self, "background", False) else _send_unicode_text)
+                        if wrong is not None:
+                            self.expect_field = None
+                            if wrong:
+                                return {"error": "refusing to type: " + wrong}
+                            self.sent.append(("type", text))
+                            continue
                 guard = getattr(self, "type_guard", None)
                 refusal = guard(text) if guard is not None else None
                 if refusal:

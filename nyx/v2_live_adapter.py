@@ -1161,6 +1161,10 @@ def elide_label(lbl: str, limit: int = 32) -> str:
     import os
     if len(lbl) <= limit:
         return lbl
+    import row_names
+    if lbl in row_names.MADE:                       # 'Reserve (Balcony)': the end says which row it is
+        name, _, row = lbl.rpartition(" (")
+        return f"{elide_label(name, limit)} ({row}"
     if os.environ.get("SLIP_MID_ELIDE", "1") == "0" or limit < 20:
         return lbl[: limit - 1].rstrip() + "…"
     tail_n = max(8, limit * 2 // 5)
@@ -1312,6 +1316,9 @@ def _read_uia_screen_controls(hwnd: int, max_controls: int = 400, *,
         cr = auto.CreateCacheRequest()
         for pid_ in (30005, 30011, 30001, 30010, 30003):
             cr.AddProperty(pid_)
+        import date_field
+        web = date_field.on_web(hwnd)
+        cr.AddProperty(30004)                         # what kind of control, in words
         try:
             cr.AddProperty(30174)                     # IsDialog (Windows 10 1703+)
             has_dialog = True
@@ -1358,8 +1365,11 @@ def _read_uia_screen_controls(hwnd: int, max_controls: int = 400, *,
                 name = plain_name(el.CachedName) or (el.CachedAutomationId or "").strip()
                 if not name:
                     continue
+                kind = el.CachedControlType
+                if web and (kind := date_field.listed(kind, name, el.CachedLocalizedControlType)) is None:
+                    continue
                 out.append({"name": name, "bounds": (l, t, right, b), "enabled": bool(el.CachedIsEnabled),
-                            "control_type": str(el.CachedControlType)})
+                            "control_type": str(kind)})
             except Exception:
                 continue
     if not read_any:
@@ -1389,6 +1399,8 @@ def _read_uia_window_controls(
     except Exception:
         return []
 
+    import date_field
+    web = date_field.on_web(hwnd)
     out: list[dict[str, Any]] = []
     seen_handles: set[int] = set()
     # Scan topmost open popup/flyout menus BEFORE the main window so menu items are never truncated.
@@ -1419,6 +1431,9 @@ def _read_uia_window_controls(
                 name = plain_name(el.CurrentName) or (el.CurrentAutomationId or "").strip()
                 if not name:
                     continue
+                kind = el.CurrentControlType
+                if web and (kind := date_field.listed(kind, name, el.CurrentLocalizedControlType)) is None:
+                    continue
                 r = el.CurrentBoundingRectangle
                 l, t, right, b = int(r.left), int(r.top), int(r.right), int(r.bottom)
                 if right <= l or b <= t:
@@ -1428,7 +1443,7 @@ def _read_uia_window_controls(
                         "name": name,
                         "bounds": (l, t, right, b),
                         "enabled": bool(el.CurrentIsEnabled),
-                        "control_type": str(el.CurrentControlType),
+                        "control_type": str(kind),
                     }
                 )
             except Exception:

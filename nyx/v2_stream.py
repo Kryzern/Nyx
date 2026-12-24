@@ -4533,6 +4533,9 @@ class StreamAgent:
             return cands, ""
         if os.environ.get("SLIP_ROW_CONTEXT", "1") != "0":
             cands = annotate_row_context(cands)
+        if os.environ.get("SLIP_ROW_NAMES", "0") != "0":
+            import row_names
+            cands = row_names.for_window(cands)
         if os.environ.get("SLIP_CONTROL_ORDER", "1") == "0":
             return cands, format_uia_control_list(cands)
         key = lambda c: (str(c.control_type), " ".join(c.label.split()).casefold())
@@ -4614,6 +4617,27 @@ class StreamAgent:
                 if res.get("result") != "error":
                     return
         await asyncio.to_thread(self.bus.wait_settled, quiet, ceiling, region)
+
+    async def _wait_words(self, before: list[str], nothing_s: float, max_s: float = 2.5) -> None:
+        """Go on the moment the page's words have changed and read the same twice running (12-24: timers and pixels
+        took 0.63 s of every act; a page usually answers in a tenth of that). nothing_s: when to believe that
+        nothing will change. A page that is empty or shows a loading circle is not an answer yet."""
+        t0, last, reads, how = time.perf_counter(), None, 0, "ceiling"
+        while (gone := time.perf_counter() - t0) < max_s and not self._overridden():
+            now, reads = await asyncio.to_thread(self._viewport_text), reads + 1
+            if now and now != before:
+                if now == last and not await asyncio.to_thread(_spinner_shown, self.root):
+                    how = "settled"
+                    break
+                if gone > 1.2 and last and len(set(now) ^ set(last)) <= 3:
+                    how = "ticking"                     # a clock or a counter on an otherwise finished page
+                    break
+            elif now and gone >= nothing_s:
+                how = "idle"
+                break
+            last = now
+            await asyncio.sleep(0.025)
+        self._last_settle = {"result": how, "ms": round((time.perf_counter() - t0) * 1000, 1), "reads": reads, "words": True}
 
     async def _wait_page(self, before: list[str], max_s: float = 3.0) -> None:
         await self._wait_page_text(before, max_s)
@@ -6094,7 +6118,11 @@ class StreamAgent:
         page_next = (getattr(self, "_page_before", None) is not None and isinstance(self.desk, DisplayDesk)
                      and os.environ.get("SLIP_PIXEL_SETTLE", "1") != "0"
                      and os.environ.get("SLIP_ONE_WAIT", "1") != "0")
-        if page_next:
+        if (os.environ.get("SLIP_FAST_WAIT", "0") != "0" and text_before and isinstance(self.desk, DisplayDesk)
+                and __import__('bg_input').is_chromium(self.root) and not (actions and _nav_only(actions))):
+            await self._wait_words(text_before, 0.9 if page_next else 0.12 if local else 0.35)
+            self._page_before = None
+        elif page_next:
             pass   # _wait_page below waits for the page AND a quiet screen; settling first doubled it (12-18)
         elif local:
             # Typing or ticking a box only redraws that control (prof 12-16: the quiet-screen wait
@@ -6400,6 +6428,11 @@ class StreamAgent:
                     kinds = auto.CreateOrCondition(kinds, auto.CreatePropertyCondition(30003, field_type))
                 kinds = auto.CreateOrCondition(kinds, auto.CreateAndCondition(
                     auto.CreatePropertyCondition(30003, 50000), auto.CreatePropertyCondition(30041, True)))
+            dates = fields and __import__("date_field").on_web(self.root)
+            if dates:                                       # number boxes, sliders, time boxes with what they hold
+                import date_field
+                for more in ((30003, 50016), (30003, 50015), (30004, "time picker")):
+                    kinds = auto.CreateOrCondition(kinds, auto.CreatePropertyCondition(*more))
             folds = os.environ.get("SLIP_COLLAPSED", "1") != "0"
             if folds:
                 # Collapsed sections (12-17: GitHub release "Assets" stayed shut; ctrl+f cannot
@@ -6410,7 +6443,7 @@ class StreamAgent:
                 kinds = auto.CreateOrCondition(kinds, auto.CreatePropertyCondition(30003, 50005))   # titles of cards
             cond = auto.CreateAndCondition(kinds, auto.CreatePropertyCondition(30022, False))
             found = auto.ElementFromHandle(self.root).FindAll(4, cond)
-            rows, links = [], []
+            rows, links, pieces = [], [], {}
             for i in range(min(found.Length, 1500)):
                 el = found.GetElement(i)
                 name = (el.CurrentName or "").strip()
@@ -6418,6 +6451,14 @@ class StreamAgent:
                 if not (l <= rc.left < r and t_ <= rc.top < b and rc.right > rc.left):
                     continue
                 kind = el.CurrentControlType
+                if kind in (50016, 50015, 50026) and dates:
+                    if kind == 50016 and date_field.is_part(name):
+                        part, _, box = name.partition(" ")
+                        value = el.GetCurrentPropertyValue(30045)
+                        pieces.setdefault(box, {}).setdefault(part, value if isinstance(value, str) else "")
+                    elif name:
+                        rows.append((rc.top, rc.left, rc.bottom, rc.right, _field_reading(el, 50004, name), 50004))
+                    continue
                 if kind == 50005 and cards:
                     if name:
                         links.append((rc.top, rc.left, rc.bottom, rc.right, name[:100], kind))
@@ -6433,6 +6474,8 @@ class StreamAgent:
                     name = _field_reading(el, kind, name)
                 if name:
                     rows.append((rc.top, rc.left, rc.bottom, rc.right, name, kind))
+            if pieces:
+                rows = date_field.written(rows, pieces)
             out, used = [], 0
             wide = os.environ.get("SLIP_WIDE_TEXT", "1") != "0"
             if wide:
@@ -6537,6 +6580,8 @@ class StreamAgent:
                     continue
                 value = el.GetCurrentPropertyValue(30045)
                 if isinstance(value, str) and not value.strip():
+                    if (el.CurrentLocalizedControlType or "").endswith(" picker"):
+                        continue                            # Chrome calls a filled date box empty as well
                     out.append(name)
             return out[:5]
         except Exception:

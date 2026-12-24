@@ -49,6 +49,8 @@ Rules:
 PICTURE = os.environ.get("SLIP_NYX1_PICTURE", "1")             # 1 always, 0 never, "" when it helps
 LOOKS = re.compile(r"\b(picture|photo|image|icon|colou?r|red|green|blue|yellow|draw|look(?:s|ing)? like|wearing|game|play|tile|score|board|map|chart)\b", re.I)
 SHORT = os.environ.get("SLIP_NYX1_SHORT", "1") != "0"           # c4 instead of a block of JSON
+PLAN = os.environ.get("SLIP_NYX1_PLAN", "0") != "0"            # he was taught these commands: no rules or examples to read
+SYSTEM_PLAN = "Operate this Windows app for the user. Answer with commands only."
 SYSTEM_SHORT = """You operate one Windows app for the user. You get the request, what was done, and the screen as text, sometimes with a picture.
 Answer only with commands, one per line, and nothing else:
 c<number> to click that control. c<number> "<text>" to fill a field or choose in a dropdown (Cmb).
@@ -210,6 +212,8 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
                 continue                                    # a second text for the same field would only wipe the first
             filled.add(label if said else "")
             steps.append({"op": {"c": "click", "d": "double", "r": "right"}[m["op"].lower()], "target_label": label})
+            if label.startswith("Edit:") and re.fullmatch(r'"\s*"', m["q"].strip()):      # c4 "" empties the field
+                steps += [{"op": "key", "keys": "ctrl+a"}, {"op": "key", "keys": "backspace"}]
             if said and m["op"].lower() == "c":
                 steps.append({"op": "click", "target_label": f"Item:{said}"} if label.startswith("Cmb:") else {"op": "type", "text": said})
             if label.startswith(("Link:", "Tab:")):         # a new page: the numbers after it belong to the old one
@@ -228,6 +232,12 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
         elif m["s"]:
             steps.append({"op": "scroll", "scroll_delta": -5 if m["s"].lower() == "down" else 5})
     return ("act", {"steps": steps[:8]}) if steps else None
+
+
+def noted(text: str) -> str:
+    """A line he starts with # is a note to himself."""
+    m = re.match(r"\s*#\s*(.+)", text)
+    return m[1].strip()[:200] if m else ""
 
 
 def as_written(text: str, asked: str) -> str:
@@ -404,6 +414,7 @@ class Session:
         self.did: list[str] = []
         self.earlier: dict[str, str] = {}                   # page address -> what it said
         self.last, self.notes, self.past = "", [], ""
+        self.thoughts: list[str] = []                       # his own notes: "# Orrin 187 m, Vessa 341 m"
         self.open: tuple[str, str] | None = None            # the call that waits for its result
         self.asked, self.going_on = goal, False
         self.waited: set[str] = set()                       # pages he was given a second to load
@@ -560,7 +571,9 @@ class Session:
             part.append("DONE SO FAR:\n" + "\n".join(f"{i}. {d}" for i, d in list(enumerate(self.did, 1))[-14:]))
         old = [f"[{k}] {v}" for k, v in self.earlier.items() if k and k != here and v]
         if old:
-            part.append("READ EARLIER:\n" + "\n".join(old)[-MOST_EARLIER:])
+            part.append("READ EARLIER:\n" + ("\n".join(o[:2000] for o in old)[-6000:] if PLAN else "\n".join(old)[-MOST_EARLIER:]))
+        if self.thoughts:
+            part.append("YOUR NOTES:\n" + "\n".join(self.thoughts[-8:]))
         part.append(f"SCREEN NOW ({here}):\n" + "\n".join(self.said(self.screen))[:MOST_TEXT])
         part.append("CONTROLS:\n" + "\n".join(f"{i} {c}" for i, c in enumerate(controls, 1)) if SHORT else
                     "CONTROLS: " + ", ".join(controls)[:MOST_CONTROLS])
@@ -568,7 +581,7 @@ class Session:
             part.append("LAST RESULT: " + self.last)
         if self.notes:
             part.append("NOTE: " + " ".join(self.notes[-2:]))
-        if SHORT and HINT and self.did and not self.quiz and WANTS_TO_KNOW.search(self.goal) and len(self.goal.split()) <= 14:
+        if SHORT and HINT and not PLAN and self.did and not self.quiz and WANTS_TO_KNOW.search(self.goal) and len(self.goal.split()) <= 14:
             part.append('If the answer to this can be read on this screen now, reply done "<the answer>". Only click if it is not here.')
         if SHORT and self.playing():
             tried = self.did[-1].split(" -> ")[0]
@@ -576,6 +589,8 @@ class Session:
                         "k line of 8 moves that uses at least two different directions.")
         part.append(f"REQUEST again: {self.goal}" + (
             "\nCommands:" if SHORT else "\n" "Is every part of it done? Then call done. Otherwise make the next call."))
+        if PLAN and SHORT:
+            return [{"role": "system", "content": SYSTEM_PLAN + time.strftime(" Today is %A %d %B %Y.")}, {"role": "user", "content": "\n\n".join(part)}]
         return [{"role": "system", "content": (SYSTEM_SHORT if SHORT else SYSTEM) + time.strftime("\nToday is %A %d %B %Y.")},
                 *([m for q, a in SHOWN for m in ({"role": "user", "content": q + "\n\n" + q.split("\n")[0].replace("REQUEST", "REQUEST again") + "\nCommands:"}, {"role": "assistant", "content": a})] if SHORT else []),
                 {"role": "user", "content": "\n\n".join(part)}]
@@ -800,6 +815,8 @@ class Session:
                     continue
                 got = ("done", {"summary": thought[:400] or "I could not work out the next step."})
             self.misses, self.notes = 0, []
+            if PLAN and (mark := noted(text)) and mark not in self.thoughts:
+                self.thoughts.append(mark)
             self.n += 1
             name, args = got
             self.open = (name, "; ".join(map(_step, args["steps"])) if name == "act" else
