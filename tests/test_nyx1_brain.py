@@ -70,6 +70,27 @@ class Empty(unittest.TestCase):
         self.assertEqual([x.get("keys") or x.get("target_label") for x in steps], ["Edit:Search", "ctrl+a", "backspace", "Btn:Go"])
 
 
+class Circles(unittest.TestCase):
+    def test_same_click_on_same_screen_is_a_circle_unless_he_learned_something(self):
+        import nyx1_brain as b
+        was, b.PLAN = b.PLAN, True
+        try:
+            s = Session("find it", lambda *_: None)
+            step = [{"op": "click", "target_label": "Tab:Shop"}]
+            pages = [['Address and search bar = "a"', "Forum"], ['Address and search bar = "b"', "Shop"]]
+            s.screen = pages[0]
+            self.assertFalse(s.failed(step))
+            s.open = ("act", "click Tab:Shop")
+            s.result("act", {"screen_text_now": pages[1], "text_changed": {"appeared": ["Shop"]}})
+            s.open = ("act", "click Tab:Forum")
+            s.result("act", {"screen_text_now": pages[0], "text_changed": {"appeared": ["Forum"]}})
+            self.assertTrue(s.failed(step))
+            s.thoughts.append("most replies: Kite, 18")
+            self.assertFalse(s.failed(step))
+        finally:
+            b.PLAN = was
+
+
 class Memory(unittest.TestCase):
     def test_what_was_asked_before(self):
         s = Session("start a new game and get to it")

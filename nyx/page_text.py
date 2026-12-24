@@ -40,6 +40,15 @@ def _once(line: list[tuple]) -> list[tuple]:
     return kept
 
 
+def _with_title(it: tuple, links: list[tuple]) -> str:
+    """'— P. Novak · $16.50' right behind a link is about that link: 'Salt Roads — P. Novak · $16.50' (12-24)."""
+    if len(re.findall(r"[^\W_]", it[4])) >= 3 and it[5] not in (50003, 50004):
+        for k in links:
+            if -2 <= it[1] - k[3] <= 14 and min(k[2], it[2]) - max(k[0], it[0]) > .5 * min(k[2] - k[0], it[2] - it[0]) and k[4] not in it[4]:
+                return f"{k[4]} {it[4]}"
+    return it[4]
+
+
 def _is_grid(band: list[list[tuple]], cols: list[int]) -> bool:
     """Cards put like beside like (three prices in a line); a list of rows puts like under like."""
     across = [len({_shape(i[4]) for i in line}) == 1 for line in band]
@@ -70,7 +79,7 @@ def read(items: list[tuple], links: list[tuple] = ()) -> list[str]:
             end += 1
         band = lines[n:end]
         if len(band) < 2 or sum(len(x) >= 2 for x in band) < 2 or not _is_grid(band, cols):
-            out += [i[4] for i in line]
+            out += [_with_title(i, links) for i in line]
             n += 1
             continue
         gaps = [band[k + 1][0][0] - max(i[2] for i in band[k]) for k in range(len(band) - 1)]

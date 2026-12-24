@@ -37,6 +37,7 @@ async def main():
             return await help_him(m, prompt)
 
         async def his(m, prompt):
+            m.his = True
             async with turn:
                 t = time.perf_counter()
                 async with http.post("http://127.0.0.1:8799/say", json=dict(messages=prompt, most=200, heat=.5 if m.misses else .4 if part == "own" else 0.)) as r:
@@ -47,6 +48,8 @@ async def main():
         async def one(a, i, seed, noise):
             async with gate:
                 row = await play(b, http, a, i, seed, noise, random.Random(seed), ask, most=26 if part == "mix" or isinstance(i, list) else 16)
+                if row["why"].startswith("broke"):          # the browser stumbled, not he: once more
+                    row = await play(b, http, a, i, seed, noise, random.Random(seed), ask, most=26 if part == "mix" or isinstance(i, list) else 16)
             done.append(row)
             with open(out, "a", encoding="utf8") as f:
                 f.write(json.dumps(row)+"\n")

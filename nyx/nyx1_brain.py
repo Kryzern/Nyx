@@ -413,6 +413,7 @@ class Session:
         self.frame: bytes | None = None
         self.did: list[str] = []
         self.earlier: dict[str, str] = {}                   # page address -> what it said
+        self.been: dict[tuple[str, str], tuple] = {}        # (screen, step) -> how often, and how far he was
         self.last, self.notes, self.past = "", [], ""
         self.thoughts: list[str] = []                       # his own notes: "# Orrin 187 m, Vessa 341 m"
         self.open: tuple[str, str] | None = None            # the call that waits for its result
@@ -497,6 +498,9 @@ class Session:
             gone = set(d.get("gone") or ())
             self.controls = list(d.get("new") or ()) + [c for c in self.controls if c not in gone]
         now = r.pop("screen_text_now", None)
+        if PLAN and self.open:                              # what he did on which screen, and how far he was
+            k = self.place(self.open[1])
+            self.been[k] = (self.been.get(k, (0,))[0] + 1, self.gained())
         if isinstance(now, list):
             before, after = self.page(self.screen), self.page(now)
             host = _host
@@ -631,11 +635,22 @@ class Session:
             self.log(f"[nyx-1 brain] asked: {asked[:80]!r}; thought of {self.ideas[asked]}")
         return fresh()
 
+    def place(self, what: str) -> tuple[str, str]:
+        return "\n".join([self.page(self.screen), *self.said(self.screen)]), what
+
+    def gained(self) -> tuple[int, int]:
+        """Notes made and texts filled in so far: with something new in hand, going back to a page is no circle."""
+        return len(self.thoughts), sum("type " in d.split(" -> ")[0] or "Item:" in d.split(" -> ")[0] for d in self.did)
+
     def failed(self, steps: list[dict[str, Any]]) -> bool:
         """Would this do again what just changed nothing, or type a text the page already turned down?"""
         what = "; ".join(map(_step, steps))
         if any(d.startswith(what + " -> ") and ("nothing new" in d or "DID NOT WORK" in d) for d in self.did[-3:]):
             return True
+        if PLAN and all(s.get("op") == "click" for s in steps):       # the same click on the same screen: he goes in a circle
+            times, then = self.been.get(self.place(what), (0, None))
+            if times >= 3 or times and then == self.gained():
+                return True
         no = " ".join(self.said(self.screen)).lower()
         return any(s.get("op") == "type" and len(t := str(s.get("text") or "").lower()) > 2 and
                    re.search(re.escape(t) + r"\W{0,4}\s*(?:no echo|not accepted|not valid|invalid|already|too common|wrong|incorrect)", no) for s in steps)

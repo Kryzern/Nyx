@@ -59,5 +59,17 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(read(items), [f"line {i}" for i in range(5)])
 
 
+class Titles(unittest.TestCase):
+    def test_words_behind_a_link_keep_its_name(self):
+        links = [(100, 40, 120, 130, "Salt Roads", 50005), (140, 40, 160, 160, "Quiet Atlas", 50005)]
+        rows = [(100, 134, 120, 400, "\u2014 P. Novak, $16.50", 50020), (140, 164, 160, 400, "\u2014 A. Lind, $9.00", 50020)]
+        self.assertEqual(read(rows, links), ["Salt Roads \u2014 P. Novak, $16.50", "Quiet Atlas \u2014 A. Lind, $9.00"])
+
+    def test_bars_and_far_words_stay(self):
+        links = [(10, 40, 30, 80, "Home", 50005), (10, 100, 30, 150, "Orders", 50005)]
+        rows = [(10, 84, 30, 96, "|", 50020), (10, 400, 30, 500, "Hello Ada", 50020)]
+        self.assertEqual(read(rows, links), ["|", "Hello Ada"])
+
+
 if __name__ == "__main__":
     unittest.main()

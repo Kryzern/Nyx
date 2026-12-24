@@ -98,6 +98,12 @@ async def play(b, http, app, i, seed, noise, rng, ask, most=22, goal=None, start
                     break
                 m.notes = ["That was no command. Answer only with commands like c4."]
                 continue
+            if got[0] == "act" and m.failed(got[1]["steps"]) and getattr(m, "asked", 0) < 2 and hasattr(m, "his"):
+                m.asked, m.misses = getattr(m, "asked", 0)+1, max(1, m.misses)     # as the real Nyx does: ask again
+                m.notes = [f"'{'; '.join(map(brain._step, got[1]['steps']))[:160]}' was already tried and did not help. Do something different."]
+                m.stuck = True
+                continue
+            m.asked = 0
             step = dict(read=prompt[-1]["content"], wrote=wrote, controls=len(m.listed), by=getattr(m, "by", ""))
             row["steps"].append(step)
             if (mark := brain.noted(text)) and mark not in m.thoughts:
