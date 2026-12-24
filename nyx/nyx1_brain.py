@@ -237,6 +237,75 @@ def as_written(text: str, asked: str) -> str:
     return text + found[-1] if found and not plain else text
 
 
+HINT = os.environ.get("SLIP_NYX1_HINT", "1") != "0"
+WANTS_TO_KNOW = re.compile(r"\b(tell me|what|who|whose|when|where|why|which|how (?:many|much|long|old|is|are|do|does)|read|summari[sz]e|explain|describe)\b|\?\s*$", re.I)
+NOT_THERE = re.compile(r"\b(not (?:visible|shown|available|provided|loaded|clear)|no (?:specific )?(?:details|notifications?|information)|cannot|can't|unable|isn't)\b", re.I)
+
+
+def a_sentence(text: str) -> bool:
+    """He answers the user in plain words instead of sending a command."""
+    t = text.strip()
+    return (len(t.split()) >= 5 and t[0].isupper() and t[-1] in ".!?\"" and not re.match(r"(click|type|key|wait|commands?)\b", t, re.I)
+            and not re.search(r"\b(Btn|Link|Edit|Tab|Cmb|Item):", t))
+
+
+def without_browser(controls: list[str], goal: str) -> list[str]:
+    """Chrome lists its own things last: tabs, then extensions, profile and bookmarks, then New Tab. Those between the tabs
+    and New Tab only distract (12-24: asked about a notification on X he opened an extension); one the request names stays."""
+    if "Btn:New Tab" not in controls or "Edit:Address and search bar" not in controls:
+        return controls
+    end = len(controls) - 1 - controls[::-1].index("Btn:New Tab")
+    tabs = [i for i, c in enumerate(controls[:end]) if c.startswith("Tab:")]
+    words = {w for w in re.findall(r"[a-z0-9]{4,}", goal.lower())}
+    named = lambda c: bool(words & set(re.findall(r"[a-z0-9]{4,}", c.lower())))
+    start = tabs[-1] + 1 if tabs else end
+    return [c for i, c in enumerate(controls) if named(c) or not (start <= i < end or re.search(r"\bto this site$", c))]
+
+
+SENDS = re.compile(r"^Btn:(post|send|reply|comment|tweet|publish|submit|share|send message|post reply)$", re.I)
+TO_SEND = re.compile(r"\b(post|send|reply|comment|tweet|publish|submit|share|message)\b", re.I)
+NOT_YET = re.compile(r"\b(draft|don'?t|do not|without|before you|not yet)\b", re.I)
+
+
+def into_the_right_field(steps: list[dict[str, Any]], controls: list[str], goal: str) -> list[dict[str, Any]]:
+    """12-24, a post on X: he typed 'Everyone' into the post and the post into the address bar (it was searched on Google), then
+    pressed Enter again and again, which only starts a new line there. Words the user gave belong in the page's own field,
+    and what is to be sent goes out with the button that says so."""
+    asked = " ".join(goal.lower().split())
+    given = lambda t: len(t.split()) >= 4 and " ".join(t.lower().split()) in asked
+    fields = [c for c in controls if c.startswith("Edit:") and not re.search(r"address and search|\bsearch\b", c, re.I)]
+    typed = [i for i, s in enumerate(steps) if s.get("op") == "type" and i and str(steps[i - 1].get("target_label")).startswith("Edit:")]
+    out = [dict(s) for s in steps]
+    for i in typed:
+        if given(str(steps[i].get("text"))) and re.search("address and search", str(steps[i - 1]["target_label"]), re.I) and len(fields) == 1:
+            out[i - 1]["target_label"] = fields[0]
+    drop: set[int] = set()
+    for i in typed:                                         # an earlier text for that same field would only be wiped
+        if any(j > i and out[j - 1]["target_label"] == out[i - 1]["target_label"] for j in typed):
+            drop |= {i - 1, i}
+    out = [s for i, s in enumerate(out) if i not in drop]
+    send = [c for c in controls if SENDS.match(c)]
+    last = out[-1] if out else {}
+    if (len(send) == 1 and TO_SEND.search(goal) and not NOT_YET.search(goal) and last.get("op") == "key" and str(last.get("keys")).lower() == "enter"
+            and (len(out) == 1 or out[-2].get("op") == "type" and given(str(out[-2].get("text"))))):
+        out[-1] = {"op": "click", "target_label": send[0]}
+    return out
+
+
+def one_off(steps: list[dict[str, Any]], controls: list[str], goal: str, did: list[str]) -> list[dict[str, Any]]:
+    """He misses a line of the list now and then ('make a new post': 22 More menu items for 23 Post). When what he took has
+    nothing to do with the request and the line next to it is named in it word for word, that one was meant."""
+    asked = set(re.findall(r"\w+", goal.lower()))
+    words = lambda c: set(re.findall(r"\w+", c.split(":", 1)[-1].lower()))
+    first = str(steps[0].get("target_label") or "") if steps and steps[0].get("op") == "click" else ""
+    if first not in controls or not first.startswith(("Btn:", "Link:")) or words(first) & asked:
+        return steps
+    at = controls.index(first)
+    near = [c for c in controls[max(0, at - 1):at + 2] if c != first and c.startswith(("Btn:", "Link:")) and len(c) > 7 and words(c)
+            and words(c) <= asked and not any(f"click {c}" in d for d in did)]
+    return [{**steps[0], "target_label": near[0]}, *steps[1:]] if len(near) == 1 else steps
+
+
 def misplaced(text: str, controls: list[str]) -> str:
     """The words he wanted to type into something that takes no words ('c3 "Okavango"' where 3 is a menu button)."""
     for line in text.splitlines():
@@ -337,6 +406,7 @@ class Session:
         self.last, self.notes, self.past = "", [], ""
         self.open: tuple[str, str] | None = None            # the call that waits for its result
         self.asked, self.going_on = goal, False
+        self.waited: set[str] = set()                       # pages he was given a second to load
         self.home, self.fields = "", False                  # the game's site, and whether it is one you type in
         self.away: set[str] = set()                         # buttons that turned out to be ads
         self.ideas: dict[str, list[str]] = {}
@@ -466,11 +536,11 @@ class Session:
         return next((str(t).split("=", 1)[1].strip(' "') for t in lines if str(t).startswith("Address and search bar")), "")
 
     def said(self, lines: list[str]) -> list[str]:
-        return [str(t) for t in lines if not self.HIDE.match(str(t)) and not ADS.match(str(t)) and not str(t).startswith("Address and search bar")]
+        return [str(t) for t in lines if not re.search(r"\b(?:wants|has) access to this site\b", str(t), re.I) and not self.HIDE.match(str(t)) and not ADS.match(str(t)) and not str(t).startswith("Address and search bar")]
 
     # What he reads --------------------------------------------------------------------------------------------------
     def prompt(self) -> list[dict[str, str]]:
-        controls = [c for c in self.controls if not self.HIDE.match(c) and not ADS.match(c) and c not in self.away]
+        controls = [c for c in without_browser(self.controls, self.goal) if not self.HIDE.match(c) and not ADS.match(c) and c not in self.away]
         controls.sort(key=lambda c: ":" not in c.split(" ")[0])         # things to press first, plain text last
         if SHORT:                                           # what can be pressed; the plain text is in SCREEN NOW already
             controls = [c for c in controls if ":" in c.split(" ")[0]]
@@ -498,6 +568,8 @@ class Session:
             part.append("LAST RESULT: " + self.last)
         if self.notes:
             part.append("NOTE: " + " ".join(self.notes[-2:]))
+        if SHORT and HINT and self.did and not self.quiz and WANTS_TO_KNOW.search(self.goal) and len(self.goal.split()) <= 14:
+            part.append('If the answer to this can be read on this screen now, reply done "<the answer>". Only click if it is not here.')
         if SHORT and self.playing():
             tried = self.did[-1].split(" -> ")[0]
             part.append(f"You are playing with the keys; the last moves were '{tried}'. Look at the board in the picture and answer with one "
@@ -581,13 +653,22 @@ class Session:
             named < 12 or self.board or self.misses > 0 or bool(self.did) and ("DID NOT WORK" in self.did[-1] or "nothing new" in self.did[-1])
             or bool(LOOKS.search(self.goal))))
 
-    def picture(self) -> str | None:
-        if not self.frame or PIXELS <= 0:
+    def tell(self) -> str:
+        """The answer to a question, read off a sharp picture of the page (on a wide screen the usual one blurs names)."""
+        did = "\n".join(d.replace("\n", " ")[:300] for d in self.did[-4:])
+        return self.post({"messages": [{"role": "user", "content":
+                          f"The user asks: '{self.goal}'\n" + (f"What was done and seen for it:\n{did}\n" if did else "") +
+                          f"The page open now is {self.page(self.screen)}. Answer the user in one or two plain sentences, from the picture and from what was "
+                          "seen. In a list the newest entry is at the top of the main column; side boxes and ads do not count. Say only what you can read."}],
+                          "image": self.picture(2_200_000), "most": 110})
+
+    def picture(self, pixels: int = PIXELS) -> str | None:
+        if not self.frame or pixels <= 0:
             return None
         from PIL import Image
         near = board(self.frame, self.grid) if self.playing() else None
         im = Image.open(io.BytesIO(near or self.frame)).convert("RGB")
-        k = (PIXELS / (im.width * im.height)) ** .5
+        k = (pixels / (im.width * im.height)) ** .5
         if k < 1:
             im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
         out = io.BytesIO()
@@ -650,6 +731,17 @@ class Session:
         if (got and got[0] == "act" and [s.get("target_label") for s in got[1]["steps"]] == ["Edit:Address and search bar"]
                 and site and _host(site[1]) != _host(self.page(self.screen))):       # he opened the bar for the site he was given
             got[1]["steps"] += [{"op": "type", "text": site[1].rstrip(".,")}, {"op": "key", "keys": "enter"}]
+        if got is None and re.fullmatch(r"\s*\d{1,3}\s*", text):          # "12" for "c12"
+            got = parse_short(f"c{text.strip()}", self.listed)
+        if got and got[0] == "act":
+            got[1]["steps"] = into_the_right_field(one_off(got[1]["steps"], self.listed, self.asked, self.did), self.listed, self.asked)
+        if WANTS_TO_KNOW.search(self.goal) and (got is None and a_sentence(text) or got and got[0] == "done" and NOT_THERE.search(text)):
+            here = self.page(self.screen)
+            if NOT_THERE.search(text) and self.did and here not in self.waited:      # it may still be loading: look once more
+                self.waited.add(here)
+                return text, ("wait", {"seconds": 1.0})
+            said = self.tell()
+            return text, ("done", {"summary": said or text.strip()})
         if got and got[0] == "act":
             for before, step in zip(got[1]["steps"], got[1]["steps"][1:]):
                 if step.get("op") == "type" and re.search(r"pass(?:word|code|phrase)?\b", str(before.get("target_label") or ""), re.I):
@@ -691,6 +783,10 @@ class Session:
                 self.log(f"[nyx-1 brain] {took} ms | same as before, asking again")
                 self.wake.set()
                 continue
+            if SHORT and got and got[0] == "act" and not self.home:
+                what = "; ".join(map(_step, got[1]["steps"]))
+                if sum(d.startswith(what + " -> ") and ("nothing new" in d or "DID NOT WORK" in d) for d in self.did) >= 2:
+                    got = ("done", {"summary": f"I got stuck: '{what[:120]}' changes nothing here, so I stopped."})
             self.stuck = 0
             self.log(f"[nyx-1 brain] {took} ms | {(thought if got else text)[:300]!r}")
             if (run := runlog.current()) is not None:

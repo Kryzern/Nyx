@@ -189,6 +189,43 @@ class Memory(unittest.TestCase):
         s.ask = lambda heat: 'c1 "ada"\nc2 Tree42$\nk enter'
         self.assertEqual([x.get("text") for x in s.decide(0.)[1][1]["steps"] if x["op"] == "type"], ["ada", "Tree42$."])
 
+    def test_a_sentence_is_an_answer(self):
+        s = Session("tell me what that notification is", lambda *_: None)
+        s.did, s.screen, s.listed = ["click Link:Notifications -> worked"], ['Address and search bar = "x.test/n"'], ["Btn:Dark"]
+        s.ask = lambda heat: "The notification is not visible in the provided text."
+        self.assertEqual(s.decide(0.)[1][0], "wait")                         # perhaps still loading: once
+        s.ask, s.tell = lambda heat: "The notification is about a new post by Mia.", lambda: "New posts by Ada and Mia."
+        self.assertEqual(s.decide(0.)[1], ("done", {"summary": "New posts by Ada and Mia."}))
+        s.goal = "turn the light on"                                         # a job is not done by talking about it
+        self.assertIsNone(s.decide(0.)[1])
+
+    def test_bookmarks_and_extensions_stay_out(self):
+        from nyx1_brain import without_browser
+        c = ["Btn:Back", "Edit:Address and search bar", "Link:Home", "Tab:All", "Tab:X", "Btn:Dark Docs", "Btn:AP Chem", "Btn:New Tab"]
+        self.assertEqual(without_browser(c, "tell me the news"), c[:5] + c[7:])
+        self.assertIn("Btn:AP Chem", without_browser(c, "open my chem bookmark"))
+
+    def test_a_post_goes_into_the_post_and_out_with_its_button(self):
+        from nyx1_brain import into_the_right_field as fix
+        goal, words = 'make a new post saying "The new model is posting this right now!"', "The new model is posting this right now!"
+        on = ["Edit:Post text", "Btn:Post", "Btn:Schedule post", "Edit:Address and search bar"]
+        c = lambda n: {"op": "click", "target_label": n}
+        t, enter = lambda w: {"op": "type", "text": w}, {"op": "key", "keys": "enter"}
+        good = [c("Edit:Post text"), t(words), c("Btn:Post")]
+        self.assertEqual(fix([c("Edit:Post text"), t("Everyone"), c("Edit:Address and search bar"), t(words), enter], on, goal), good)
+        self.assertEqual(fix([c("Edit:Post text"), t(words), enter], on, goal), good)
+        self.assertEqual(fix([enter], on, goal), [c("Btn:Post")])
+        self.assertEqual(fix([c("Edit:Post text"), t(words), enter], on, goal + " as a draft")[-1], enter)     # not to be sent
+        site = [c("Edit:Address and search bar"), t("x.com"), enter]
+        self.assertEqual(fix(site, on, "open x.com and post hello"), site)
+
+    def test_one_line_off(self):
+        from nyx1_brain import one_off
+        on, go = ["Btn:Chat", "Btn:More menu items", "Link:Post", "Btn:Account menu"], lambda n: [{"op": "click", "target_label": n}]
+        self.assertEqual(one_off(go("Btn:More menu items"), on, "make a new post", []), go("Link:Post"))
+        self.assertEqual(one_off(go("Btn:More menu items"), on, "make a new post", ["click Link:Post -> worked"]), go("Btn:More menu items"))
+        self.assertEqual(one_off(go("Btn:Account menu"), on, "open my account and post", []), go("Btn:Account menu"))
+
     def test_the_last_check_agrees(self):
         _won["g"] = time.monotonic()
         self.assertTrue(asyncio.run(check("g", None, ""))["done"])

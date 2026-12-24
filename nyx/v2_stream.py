@@ -435,6 +435,26 @@ _CLAUSE_SPLIT = re.compile(
     r"\s+\b(?:and\s+instead|and\s+then|instead|then|and|also|but)\b\s+(?=" + _CLAUSE_LOOKAHEAD + r")")
 
 
+def _spinner_shown(root: int) -> bool:
+    """A loading circle in the window: a progress bar about as high as an icon (a real bar is flat)."""
+    try:
+        import comtypes.client
+        lib = comtypes.client.GetModule("UIAutomationCore.dll")
+        auto = comtypes.client.CreateObject(lib.CUIAutomation, interface=lib.IUIAutomation)
+        found = auto.ElementFromHandle(root).FindAll(4, auto.CreateAndCondition(
+            auto.CreatePropertyCondition(30003, 50012), auto.CreatePropertyCondition(30022, False)))
+        for i in range(min(found.Length, 10)):
+            el = found.GetElement(i)
+            r = el.CurrentBoundingRectangle
+            if el.GetCurrentPropertyValue(30033) and (el.GetCurrentPropertyValue(30047) or 0) > 0:
+                continue                    # it counts something, like the letters left in a post: not loading
+            if 14 <= r.bottom - r.top <= 160 and r.right - r.left >= 14:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 @dataclasses.dataclass(frozen=True)
 class Spec:
     """Tier A head start: safe and reversible work started from the partial transcript."""
@@ -4596,6 +4616,18 @@ class StreamAgent:
         await asyncio.to_thread(self.bus.wait_settled, quiet, ceiling, region)
 
     async def _wait_page(self, before: list[str], max_s: float = 3.0) -> None:
+        await self._wait_page_text(before, max_s)
+        if os.environ.get("SLIP_WAIT_SPINNER", "1") == "0" or not self.root:
+            return
+        # 12-24 x.com/notifications: the page stood still with a loading circle where the list belongs, and the
+        # model answered from the empty page. Chrome names such a circle a progress bar.
+        t0 = time.perf_counter()
+        while time.perf_counter() - t0 < 1.2 and not self._overridden():
+            if not await asyncio.to_thread(_spinner_shown, self.root):
+                break
+            await asyncio.sleep(0.12)
+
+    async def _wait_page_text(self, before: list[str], max_s: float = 3.0) -> None:
         """After Enter or a link in a browser, wait until the page's text has changed and then
         held still for a moment. Live: YouTube's results were still loading at the frame the
         model saw; it guessed a round-number point on the blank page and missed the video."""
