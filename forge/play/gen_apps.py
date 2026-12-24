@@ -1,9 +1,9 @@
 """DeepSeek writes small websites with their own tasks and checks. python gen_apps.py OUT N [START]"""
-import asyncio, json, pathlib, re, sys, time
+import asyncio, json, os, pathlib, re, sys, time
 import aiohttp
 
 KEY = pathlib.Path("F:/Slipstream/.secrets/fireworks_api_key.key").read_text().strip()
-URL, MODEL = "https://api.fireworks.ai/inference/v1/chat/completions", "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast"
+URL, MODEL = "https://api.fireworks.ai/inference/v1/chat/completions", os.environ.get("NX_TEACHER", "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast")
 HERE = pathlib.Path(__file__).parent
 SPENT = [0.0]
 

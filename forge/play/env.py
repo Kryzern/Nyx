@@ -8,15 +8,21 @@ sys.path.insert(0, os.environ.get("NYX_DIR", "F:/Slipstream/nyx"))
 import nyx1_brain as brain
 import page_text
 import row_names
+from wall import Reporter
 
 HERE = pathlib.Path(__file__).parent
+FAST = pathlib.Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir()))/"nyx_play"       # short-lived files, on the SSD
+FAST.mkdir(exist_ok=True)
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 SIZES = [(2560, 1300), (3440, 1290), (1920, 950), (1536, 730), (1280, 800)]
 
 
+WALL, SERIAL = Reporter(os.environ.get("NX_WHO", "DeepSeek")), itertools.count(1)
+
+
 class Browser:
     def __init__(self, apps, port=8910):
-        self.apps, self.port, self.ids, self.waiting, self.proc = pathlib.Path(apps), port, itertools.count(1), {}, None
+        self.apps, self.port, self.ids, self.waiting, self.proc, self.told = pathlib.Path(apps), port, itertools.count(1), {}, None, {}
 
     async def __aenter__(self):
         app = web.Application()
@@ -26,9 +32,9 @@ class Browser:
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         await web.TCPSite(self.runner, "127.0.0.1", self.port).start()
-        self.profile = tempfile.mkdtemp(prefix="nyx_play_", dir="E:/nyx_night")
+        self.profile = tempfile.mkdtemp(prefix="nyx_play_", dir=FAST)
         self.proc = subprocess.Popen([CHROME, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}", "--no-first-run", "--disable-extensions",
-                                      "--disable-gpu", "--mute-audio", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
+                                      "--disable-gpu", "--mute-audio", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE *.localhost , EXCLUDE 127.0.0.1", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
                                       "--renderer-process-limit=16", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x4000 | 0x08000000)
         f = pathlib.Path(self.profile)/"DevToolsActivePort"
         for _ in range(200):
@@ -48,6 +54,7 @@ class Browser:
         except Exception:
             pass
         self.pump.cancel()
+        await WALL.close()
         await self.http.close()
         await self.runner.cleanup()
         try:
@@ -68,6 +75,8 @@ class Browser:
     async def listen(self):
         async for m in self.ws:
             d = json.loads(m.data)
+            if "method" in d and d.get("sessionId") in self.told:
+                self.told[d["sessionId"]](d["method"], d.get("params") or {})
             f = self.waiting.pop(d.get("id"), None)
             if f and not f.done():
                 f.set_result(d)
@@ -157,10 +166,17 @@ class Run:
             t.trail.append(s["hash"])
         return s
 
+    def where(self, t, s):
+        return f"{self.domain}/{t.page}{s['hash']}" if t.page else ""
+
+    async def wish(self, k):
+        """The wordings of one task."""
+        return await self.tabs[0].run(f"NX.tasks()[0][{k}].say")
+
     def screen(self, s, old=()):
         """visible controls and page text, in Nyx's own form."""
         t = self.now
-        where = f"{self.domain}/{t.page}{s['hash']}" if t.page else ""
+        where = self.where(t, s)
         tabs, seen = [], set()
         for x in self.tabs:
             if x.title not in seen:
@@ -184,10 +200,38 @@ class Run:
         self.mind = m = brain.Session(goal, lambda *_: None)
         s = await self.snap()
         m.controls, m.screen = self.screen(s)
+        self.key, self.last = f"{os.getpid()}-{next(SERIAL)}", s
+        await self.show("start", app=self.app, goal=goal)
+        await self.show("step", n=0, did="", note="", came="", moves=[], pic=True)
         return m
 
+    async def show(self, kind, pic=False, **what):
+        """Tells the wall. The picture costs time, so only when somebody looks."""
+        if kind == "step":
+            t = self.now
+            what.update(tabs=[x.title for x in self.tabs], front=self.front, address=self.where(t, self.last))
+            # only the used part of a big window, never smaller than before, so that it stays readable and calm
+            W, H = self.size
+            spots = [m["at"] for m in what["moves"] if m["at"]]
+            boxes = [(x[3], x[2]) for x in self.last["rows"]+self.last["links"]]+[(x*W+40, y*H+40) for x, y in spots]
+            w, h = getattr(self, "part", (min(W, 900), min(H, 450)))
+            w = min(W, max([w]+[int(x)+30 for x, _ in boxes]))
+            h = min(H, max([h, w//2]+[int(y)+30 for _, y in boxes]))
+            self.part = w, h
+            what.update(shape=self.part, moves=[dict(m, at=m["at"] and [m["at"][0]*W/w, m["at"][1]*H/h]) for m in what["moves"]])
+            if pic and WALL.watched and t.page:
+                try:
+                    wide = 1600 if WALL.big == self.key else 720
+                    y = await t.run("[scrollX, scrollY]")
+                    d = await self.b.send("Page.captureScreenshot", t.session, 4, format="jpeg", quality=60, optimizeForSpeed=True,
+                                          clip=dict(x=y[0], y=y[1], width=w, height=h, scale=min(1.5, wide/w)))
+                    what["pic"] = d["data"]
+                except (RuntimeError, asyncio.TimeoutError):
+                    pass
+        await WALL.tell(kind=kind, run=self.key, **what)
+
     async def answer(self, name, extra, before):
-        s = await self.snap()
+        s = self.last = await self.snap()
         listing, text = self.screen(s, self.mind.controls)
         came, went = [t for t in text if t not in before], [t for t in before if t not in text]
         r = dict(visible_controls=listing, screen_text_now=text, text_changed=dict(appeared=came[:14], disappeared=went[:14]) if came or went else
@@ -204,11 +248,20 @@ class Run:
         return dict(r, visible_controls=dict(same_as_before_except=dict(gone=old, new=keep)))
 
     async def act(self, got):
-        """Does it, and tells his memory what happened. True when he says he is done."""
+        """Does it, tells his memory what happened, and shows it on the wall. True when he says he is done."""
+        self.moves = []
+        over = await self.do(got)
+        did = f'done "{got[1]["summary"]}"' if over else self.mind.open_was
+        note = self.mind.thoughts[-1] if getattr(self.mind, "thoughts", None) else ""
+        await self.show("step", n=self.steps, did=did[:300], note=note[:400], came="" if over or not self.mind.did else self.mind.did[-1].split(" -> ", 1)[-1][:200], moves=self.moves, pic=not over)
+        return over
+
+    async def do(self, got):
         name, args = got
         m = self.mind
         m.n += 1
         m.open = (name, "; ".join(map(brain._step, args["steps"])) if name == "act" else f"{name} {next(iter(args.values()), '')}"[:120])
+        m.open_was = m.open[1]
         m.misses, m.notes = 0, []
         self.steps += 1
         before = list(m.screen)
@@ -228,6 +281,7 @@ class Run:
             for k, s in enumerate(args["steps"]):
                 try:
                     r = await self.one(s)
+                    self.moves.append(dict(op=s.get("op"), at=r.get("at"), text=str(s.get("text") or s.get("keys") or "")[:60], label=str(s.get("target_label") or "")[:60]))
                 except (RuntimeError, asyncio.TimeoutError) as e:
                     self.errors.append(str(e)[:200])
                     r = dict(ok=False, why="the page did not react")
@@ -248,10 +302,7 @@ class Run:
                 if hit:
                     return await self.turn(hit[0])
             if label == "Btn:Back":
-                if len(t.trail) > 1:
-                    t.trail.pop()
-                    await t.run(f"NX.turn({json.dumps(t.trail[-1])})")
-                return dict(ok=True)
+                return await self.back()
             if label == "Btn:New Tab":
                 return await self.fresh()
             if label in ("Edit:Address and search bar", "Edit:Search Google or type a URL"):
@@ -262,14 +313,7 @@ class Run:
             return dict(ok=True)
         if op == "key" and keys == "enter" and getattr(self, "bar", None) is not None:
             want, self.bar = self.bar, None
-            path = want.split("://")[-1]
-            for i, x in enumerate(self.tabs):
-                if x.page and path.split("#")[0].strip("/").lower() in (f"{self.domain}/{x.page}", *([self.domain, "www."+self.domain] if i == 0 else [])):
-                    if i != self.front:
-                        await self.turn(i)
-                    await self.now.run(f"NX.turn({json.dumps(path.split('#')[1] if '#' in path else '')})")
-                    return dict(ok=True)
-            return dict(ok=False, why=f"{path[:60]} could not be opened: this computer has no internet. The site for this task is already open in a tab")
+            return await self.visit(want)
         if op == "click":
             self.bar = None
         if op == "key" and keys in ("ctrl+t", "ctrl+w", "ctrl+tab", "f5", "alt+left", "ctrl+r", "browserback"):
@@ -287,7 +331,28 @@ class Run:
             return dict(ok=False, why="this tab is empty")
         if label in self.which:
             s = dict(s, n=self.which[label])
-        return await t.run(f"NX.act({json.dumps(s)})")
+        return await self.touch(t, s)
+
+    async def touch(self, t, s):
+        return await t.run(f"NX.act({json.dumps(s)}).then(r => ({{...r, at: NX.at}}))")
+
+    async def back(self):
+        t = self.now
+        if len(t.trail) > 1:
+            t.trail.pop()
+            await t.run(f"NX.turn({json.dumps(t.trail[-1])})")
+        return dict(ok=True)
+
+    async def visit(self, want):
+        """Something was typed into the address bar."""
+        path = want.split("://")[-1]
+        for i, x in enumerate(self.tabs):
+            if x.page and path.split("#")[0].strip("/").lower() in (f"{self.domain}/{x.page}", *([self.domain, "www."+self.domain] if i == 0 else [])):
+                if i != self.front:
+                    await self.turn(i)
+                await self.now.run(f"NX.turn({json.dumps(path.split('#')[1] if '#' in path else '')})")
+                return dict(ok=True)
+        return dict(ok=False, why=f"{path[:60]} could not be opened: this computer has no internet. The site for this task is already open in a tab")
 
     async def fresh(self):
         self.tabs.append(Tab(self.b, None, None, "New Tab", None))

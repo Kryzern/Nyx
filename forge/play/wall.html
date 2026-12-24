@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nyx practice wall</title>
+<style>
+:root{--bg:#0c0d0e;--tile:#151718;--line:#25282a;--ink:#eceeef;--soft:#9aa0a4;--good:#4fc38a;--bad:#e5695e;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:baseline;gap:26px;padding:12px 16px 10px;flex:none;flex-wrap:wrap}
+h1{font-size:15px;font-weight:600;margin:0 auto 0 0}
+.num{color:var(--soft);font-variant-numeric:tabular-nums}
+.num b{color:var(--ink);font-weight:600;font-size:15px}
+#wall{flex:1;min-height:0;display:grid;gap:8px;padding:0 12px 12px}
+#none{margin:auto;color:var(--soft);text-align:center;max-width:42ch}
+.tile{appearance:none;border:1px solid var(--line);background:var(--tile);color:inherit;font:inherit;text-align:left;padding:0;border-radius:7px;overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0;cursor:pointer;transition:border-color .2s}
+.tile:hover{border-color:#4a4f53}
+.tile:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.tile.good{border-color:var(--good)}.tile.bad{border-color:var(--bad)}
+.tabs{display:flex;gap:3px;padding:4px 5px 0;flex:none;font-size:10.5px;color:var(--soft);overflow:hidden;height:22px}
+.tabs span{padding:2px 8px;border-radius:5px 5px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.tabs .on{background:#2a2e30;color:var(--ink)}
+.stage{flex:1;min-height:0;position:relative;overflow:hidden;background:#08090a}
+.view{position:absolute;background:#1b1e20;overflow:hidden}
+.view img{display:block;width:100%;height:100%}
+.cur{position:absolute;left:0;top:0;width:18px;height:18px;margin:-1px 0 0 -1px;filter:drop-shadow(0 2px 3px #000a);will-change:transform;z-index:3;pointer-events:none}
+.ring{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #0c1019;box-shadow:0 0 0 1px #fff;z-index:2;pointer-events:none;animation:ring .38s ease-out forwards}
+@keyframes ring{from{transform:scale(.25);opacity:1}to{transform:scale(1.15);opacity:0}}
+.typed{position:absolute;z-index:3;background:#0c1019;color:#fff;border-radius:4px;padding:1px 6px;font-size:10.5px;max-width:46%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.end{position:absolute;inset:auto 0 0 0;z-index:4;padding:3px 9px;font-weight:600;font-size:12px;color:#0b0d0c}
+.good .end{background:var(--good)}.bad .end{background:var(--bad)}
+.cap{flex:none;padding:5px 9px 7px;height:46px;overflow:hidden}
+.cap p{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cap .do{color:var(--soft);display:flex;gap:8px;font-variant-numeric:tabular-nums}
+.cap .do span:last-child{overflow:hidden;text-overflow:ellipsis}
+.cap .do span:first-child{flex:none}
+#big{position:fixed;inset:0;background:var(--bg);display:none;grid-template-columns:minmax(0,1fr) 340px;z-index:9}
+#big.on{display:grid}
+#big .left{display:flex;flex-direction:column;min-width:0;min-height:0;padding:12px 0 12px 12px}
+#big .tabs{height:28px;font-size:12.5px}
+#big .cur{width:26px;height:26px}
+#big .end{font-size:20px;padding:9px 18px}
+#big aside{display:flex;flex-direction:column;min-height:0;padding:14px 16px}
+#big h2{font-size:15px;font-weight:600;margin:0 0 4px;line-height:1.35;text-wrap:pretty}
+#big .who{color:var(--soft);margin:0 0 12px}
+#log{overflow:auto;margin:0;padding:0;list-style:none;flex:1;min-height:0}
+#log li{padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#log i{font-style:normal;color:var(--soft);display:block}
+#shut{align-self:flex-start;margin:0 0 12px;background:#23272a;color:var(--ink);border:0;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+#shut:hover{background:#30363a}
+@media (max-width:820px){#big.on{grid-template-columns:1fr;grid-template-rows:55% 45%}#big .left{padding-right:12px}}
+@media (prefers-reduced-motion:reduce){.ring{display:none}}
+</style></head><body>
+<header><h1>Nyx practice wall</h1>
+<span class="num" id="who"></span><span class="num"><b id="playing">0</b> playing</span><span class="num"><b id="tries">0</b> tries</span><span class="num"><b id="rate">–</b> passed</span><span class="num"><b id="hour">–</b> tries an hour</span></header>
+<main id="wall"><p id="none">Nothing is practising right now. Screens appear here as soon as a run starts.</p></main>
+<section id="big" role="dialog" aria-modal="true" aria-labelledby="goal"><div class="left"><div class="tabs"></div><div class="stage"></div></div>
+<aside><button id="shut">Back to the wall</button><h2 id="goal"></h2><p class="who"></p><ol id="log"></ol></aside></section>
+<script>
+const $ = q => document.querySelector(q), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches, sleep = ms => new Promise(f => setTimeout(f, ms));
+const ARROW = '<svg viewBox="0 0 28 28" width="100%" height="100%"><path d="M2 1 25 8Q27 10 25 12L16 16 12 25Q10 27 8 25L1 3Q1 1 2 1Z" fill="#0c1019" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+const tiles = new Map(); let ws, open = null;
+
+// One screen: tabs, picture and cursor. Used by the tiles and by the large view.
+class Screen {
+  constructor(tabs, stage) { this.tabs = tabs; this.stage = stage; this.view = el('div', 'view'); this.img = el('img'); this.img.alt = ''; this.img.hidden = true; this.cur = el('div', 'cur'); this.cur.innerHTML = ARROW; this.view.append(this.img); stage.append(this.view, this.cur); this.shape = [2560, 1300]; this.at = [.5, .5]; this.queue = []; this.busy = false; new ResizeObserver(() => this.fit()).observe(stage); }
+  fit() { const W = this.stage.clientWidth, H = this.stage.clientHeight, k = Math.min(W / this.shape[0], H / this.shape[1]), w = this.shape[0] * k, h = this.shape[1] * k; this.box = [(W - w) / 2, 0, w, h]; Object.assign(this.view.style, {left: this.box[0] + 'px', top: 0, width: w + 'px', height: h + 'px'}); this.put(0); }
+  xy([x, y]) { return [this.box[0] + x * this.box[2], this.box[1] + y * this.box[3]]; }
+  put(ms) { if (!this.box) return; const [x, y] = this.xy(this.at); this.cur.style.transition = ms && !still ? `transform ${ms}ms cubic-bezier(.3,.05,.2,1)` : 'none'; this.cur.style.transform = `translate(${x}px,${y}px)`; }
+  bar(names, front) { this.tabs.replaceChildren(...(names || []).map((n, i) => el('span', i == front ? 'on' : '', n))); }
+  async picture(src) { if (!src) return; const n = new Image(); n.src = src; try { await n.decode(); } catch { return; } this.img.src = src; this.img.style.width = this.img.style.height = '100%'; this.img.hidden = false; }
+  blank() { this.img.hidden = true; }
+  add(d) { this.queue.push(d); if (!this.busy) this.play(); }
+  async play() {
+    this.busy = true;
+    while (this.queue.length) {
+      const d = this.queue.shift(); if (d.shape && '' + d.shape != '' + this.shape) { const [w, h] = this.shape, [W, H] = d.shape; this.at = [this.at[0] * w / W, this.at[1] * h / H]; this.shape = d.shape; this.fit(); this.img.style.width = 100 * w / W + '%'; this.img.style.height = 100 * h / H + '%'; }
+      const fast = this.queue.length > 1 ? .35 : 1, moves = (d.moves || []).slice(-8), each = Math.max(70, Math.min(420, 900 / Math.max(1, moves.length))) * fast;
+      for (const m of document.hidden ? [] : moves) {
+        let at = m.at;
+        if (!at && /^Tab:/.test(m.label)) { const t = [...this.tabs.children].find(x => m.label.slice(4, 20) == x.textContent.slice(0, m.label.slice(4, 20).length)); if (t && this.box) at = [(t.offsetLeft - this.stage.offsetLeft + t.offsetWidth / 2 - this.box[0]) / this.box[2], .004]; }
+        if (at) { this.at = [Math.min(.995, Math.max(0, at[0])), Math.min(.99, Math.max(0, at[1]))]; this.put(each); await sleep(each); }
+        const [x, y] = this.box ? this.xy(this.at) : [0, 0];
+        if (['click', 'double', 'right'].includes(m.op)) { const r = el('div', 'ring'); r.style.left = x + 'px'; r.style.top = y + 'px'; this.stage.append(r); setTimeout(() => r.remove(), 400); }
+        if ((m.op == 'type' || m.op == 'key') && m.text) { this.typed?.remove(); const t = this.typed = el('div', 'typed', m.text); t.style.left = Math.min(x + 14, this.stage.clientWidth * .54) + 'px'; t.style.top = Math.min(y + 16, this.stage.clientHeight - 22) + 'px'; this.stage.append(t); setTimeout(() => t.remove(), 900 * fast); await sleep(120 * fast); }
+      }
+      this.bar(d.tabs, d.front);
+      await this.picture(d.pic);
+    }
+    this.busy = false;
+  }
+}
+
+function lay() {                                            // as many columns as make the screens largest, all without scrolling
+  const n = tiles.size || 1, W = innerWidth - 24, H = innerHeight - 54; let best = [0, 1];
+  for (let c = 1; c <= n; c++) { const r = Math.ceil(n / c), w = W / c - 8, h = H / r - 8 - 70; const k = Math.min(w, Math.max(0, h) * 2); if (k > best[0]) best = [k, c]; }
+  $('#wall').style.gridTemplateColumns = `repeat(${tiles.size ? best[1] : 1},minmax(0,1fr))`; $('#wall').style.gridAutoRows = tiles.size ? `minmax(0,${H / Math.ceil(n / best[1]) - 8}px)` : '1fr';
+}
+function tile(slot) {
+  let t = tiles.get(slot); if (t) return t;
+  const b = el('button', 'tile'), tabs = el('div', 'tabs'), stage = el('div', 'stage'), cap = el('div', 'cap'), goal = el('p'), step = el('p', 'do'), n = el('span'), did = el('span');
+  step.append(n, did); cap.append(goal, step); b.append(tabs, stage, cap); t = {slot, b, goal, n, did, screen: new Screen(tabs, stage)};
+  b.onclick = () => show(t); tiles.set(slot, t); $('#none')?.remove();
+  const after = [...tiles.keys()].filter(k => k > slot).sort((a, b) => a - b)[0]; $('#wall').insertBefore(b, after != null ? tiles.get(after).b : null); lay(); return t;
+}
+function start(d) { const t = tile(d.slot); t.run = d.run; t.data = {...d, log: d.log || []}; t.b.classList.remove('good', 'bad'); t.b.querySelector('.end')?.remove(); t.goal.textContent = d.goal; t.b.title = d.goal; t.n.textContent = d.who; t.did.textContent = d.app; t.screen.queue = []; t.screen.blank(); if (open == t) show(t); }
+function step(d) {
+  const t = tiles.get(d.slot); if (!t || t.run != d.run) return;
+  if (d.n) t.data.log.push(d); Object.assign(t.data, {pic: d.pic || t.data.pic, tabs: d.tabs, front: d.front, shape: d.shape, address: d.address});
+  if (d.n) { t.n.textContent = 'Step ' + d.n; t.did.textContent = d.did; } t.screen.add(d);
+  if (open == t) { large.add(d); if (d.n) line(d); }
+}
+function end(d) { const t = tiles.get(d.slot); if (!t || t.run != d.run) return; t.b.classList.add(d.ok ? 'good' : 'bad'); const words = d.ok ? 'Passed' : 'Failed' + (d.why && d.why != 'check' ? ': ' + d.why : ': wrong result'); t.b.querySelector('.stage').append(el('div', 'end', words)); if (open == t) verdict(d.ok, words); }
+function verdict(ok, words) { $('#big .end')?.remove(); $('#big').classList.remove('good', 'bad'); if (words) { $('#big').classList.add(ok ? 'good' : 'bad'); $('#big .stage').append(el('div', 'end', words)); } }
+const large = new Screen($('#big .tabs'), $('#big .stage'));
+function line(d) { const li = el('li', '', d.n + '. ' + d.did); if (d.note) li.append(el('i', '', 'Note: ' + d.note)); if (d.came) li.append(el('i', '', d.came)); $('#log').prepend(li); }
+function show(t) {
+  verdict(); open = t; $('#big').classList.add('on'); $('#goal').textContent = t.data.goal; $('#big .who').textContent = `${t.data.who} on site ${t.data.app}`; $('#log').replaceChildren(); t.data.log.forEach(line);
+  large.queue = []; large.at = [...t.screen.at]; large.shape = t.data.shape || large.shape; large.fit(); large.bar(t.data.tabs, t.data.front); large.blank(); large.picture(t.data.pic); ws?.readyState == 1 && ws.send(JSON.stringify({big: t.run})); $('#shut').focus();
+}
+function shut() { const t = open; open = null; $('#big').classList.remove('on'); ws?.readyState == 1 && ws.send('{"big":""}'); t?.b.focus(); }
+$('#shut').onclick = shut; addEventListener('keydown', e => { if (e.key == 'Escape' && open) shut(); }); addEventListener('resize', lay);
+function totals(d) { const w = d.who || {}; $('#who').replaceChildren(...Object.entries(w).flatMap(([n, k], i) => [i ? ', ' : 'Now: ', el('b', '', n), Object.keys(w).length > 1 ? ' ' + k : ''])); $('#playing').textContent = d.playing; $('#tries').textContent = d.tries.toLocaleString('en'); $('#rate').textContent = d.tries ? Math.round(100 * d.passed / d.tries) + '%' : '–'; $('#hour').textContent = d.hour ? d.hour.toLocaleString('en') : '–'; }
+function join() {
+  ws = new WebSocket(`ws://${location.host}/eye`);
+  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.kind == 'all') d.runs.forEach(r => { start(r); const t = tiles.get(r.slot); Object.assign(t.screen, {shape: r.shape || t.screen.shape}); t.screen.add(r); if (r.n) { t.n.textContent = 'Step ' + r.n; t.did.textContent = r.log.at(-1)?.did || ''; } if (r.over) end(r); }); else ({start, step, end, totals})[d.kind](d); };
+  ws.onclose = () => setTimeout(join, 1500);
+}
+lay(); join();
+</script></body></html>

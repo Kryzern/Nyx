@@ -4,6 +4,7 @@ import asyncio, json, os, pathlib, random, re, sys, time
 os.environ.setdefault("SLIP_NYX1_PLAN", "1")
 import aiohttp
 from env import Browser, Run, brain
+from real import Real, wh
 from gen_apps import say, SPENT
 
 TEACHER = """You operate a browser window for the user. Each turn you get the request, what was done, your notes, and the screen as text with numbered CONTROLS.
@@ -76,12 +77,12 @@ def clean(got, listed, text):
 
 async def play(b, http, app, i, seed, noise, rng, ask, most=22, goal=None, start=None):
     """One run. ask(session) -> text. Returns the record with every step he read and wrote."""
-    r = Run(b, app, seed, noise, new_first=rng.random() < .5)
+    r = (Real if app.startswith("wh:") else Run)(b, app, seed, noise, new_first=rng.random() < .5)
     row = dict(app=app, task=i, seed=seed, noise=noise, ok=False, goal="", steps=[], why="")
     t0 = time.time()
     try:
-        await asyncio.wait_for(r.open(), 30)
-        wants = [rng.choice(await r.tabs[0].run(f"NX.tasks()[0][{k}].say")) for k in (i if isinstance(i, list) else [i])]
+        await asyncio.wait_for(r.open(), 60)
+        wants = [rng.choice(await r.wish(k)) for k in (i if isinstance(i, list) else [i])]
         row["goal"] = goal or joined(wants, rng)
         m = await r.start(row["goal"])
         answer = None
@@ -133,6 +134,8 @@ async def play(b, http, app, i, seed, noise, rng, ask, most=22, goal=None, start
     except Exception as e:
         row["why"] = "broke: "+(str(e)[:160] or type(e).__name__)
     finally:
+        if hasattr(r, "key"):
+            await r.show("end", ok=row["ok"], why=row["why"][:120])
         await r.close()
     row["s"] = round(time.time()-t0, 1)
     return row
@@ -186,22 +189,38 @@ def pairs(apps, n, rng, part=None):
 
 
 async def main():
+    if os.name == "nt":                                     # browsers and sites inherit this: the person at the PC goes first
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype, k.SetPriorityClass.argtypes = ctypes.c_void_p, (ctypes.c_void_p, ctypes.c_uint32)
+        k.SetPriorityClass(k.GetCurrentProcess(), 0x4000)
     apps, out, n = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3])
     wide, effort = int(sys.argv[4]) if len(sys.argv) > 4 else 24, sys.argv[5] if len(sys.argv) > 5 else "low"
     rng, gate, done, t0 = random.Random(out.name), asyncio.Semaphore(wide), [], time.time()
-    async with Browser(apps, 8914) as b, aiohttp.ClientSession() as http:
+    async with Browser(apps, int(os.environ.get("NX_PORT", "8914"))) as b, aiohttp.ClientSession() as http:
         ask = teacher(http, effort)
 
         async def one(a, i, seed, noise):
             async with gate:
-                row = await play(b, http, a, i, seed, noise, random.Random(seed), ask)
+                if time.strftime("%H%M") >= os.environ.get("NX_UNTIL", "9999") or (out.parent/"stop").exists():
+                    return
+                try:
+                    row = await asyncio.wait_for(play(b, http, a, i, seed, noise, random.Random(seed), ask, most=int(os.environ.get("NX_MOST", "22"))), 300)
+                except asyncio.TimeoutError:                # one stuck page must not hold up the rest
+                    print("stuck", a, i, flush=True)
+                    return
             done.append(row)
             with open(out, "a", encoding="utf8") as f:
                 f.write(json.dumps(row)+"\n")
             if len(done) % 50 == 0:
                 print(f"{len(done)}/{n} passed {sum(r['ok'] for r in done)} steps {sum(len(r['steps']) for r in done)} {time.time()-t0:.0f} s ${SPENT[0]:.2f}", flush=True)
+        if str(apps) == "wh":                                    # WebHarbor's own training tasks
+            good = set(json.loads((wh.ROOT/"good.json").read_text()))
+            todo = [(f"wh:{s}", k, rng.randrange(10, 100000), "") for s, k in wh.tasks("train") if s in good]
+            rng.shuffle(todo)
+            todo = (todo*(n//max(1, len(todo))+1))[:n]
         exam = sys.argv[6] if len(sys.argv) > 6 else ""          # a fixed list of tasks, or: training sites only
-        todo = json.loads(pathlib.Path(exam).read_text())[:n] if exam else [(*p, rng.choice(NOISE)) for p in (bundles if "many" in out.stem else pairs)(apps, n, rng, lambda a: int(a[1:]) % 10 != 7)]
+        todo = todo if str(apps) == "wh" else json.loads(pathlib.Path(exam).read_text())[:n] if exam else [(*p, rng.choice(NOISE)) for p in (bundles if "many" in out.stem else pairs)(apps, n, rng, lambda a: "hard" in apps.parts or int(a[1:]) % 10 != 7)]
         await asyncio.gather(*(one(*p) for p in todo))
     ok = [r for r in done if r["ok"]]
     print(f"{len(ok)} of {len(done)} passed, {sum(len(r['steps']) for r in ok)} steps kept, {time.time()-t0:.0f} s, ${SPENT[0]:.2f}")

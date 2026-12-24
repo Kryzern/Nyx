@@ -151,7 +151,7 @@ const NX = {page: '', open: null, errors: [], now: [], slow: 0, turns: 0,
   },
   left() { const d = NX.dirty; NX.dirty = null; if (d?.isConnected) d.dispatchEvent(new Event('change', {bubbles: true})); },    // leaving a field tells the page
   async act(s) {
-    const was0 = location.hash, turns0 = NX.turns;
+    const was0 = location.hash, turns0 = NX.turns; NX.at = null;
     if (s.op == 'click' || s.op == 'double' || s.op == 'right') {
       const l = String(s.target_label || '');
       if (l.startsWith('Item:') && NX.open) {
@@ -165,7 +165,7 @@ const NX = {page: '', open: null, errors: [], now: [], slow: 0, turns: 0,
       let e = NX.match(l, s.n ?? -1); NX.open = null; if (NX.dirty && NX.dirty != e) { NX.left(); if (!e?.isConnected) e = NX.match(l, s.n ?? -1); }
       if (!e) return {ok: false, why: `no_target_point: '${l}' not in Visible controls; include x,y coordinates or use a keyboard shortcut`};
       if (e.disabled) return {ok: true, dead: true};
-      const b = e.getBoundingClientRect(), top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2), over = top?.closest('[data-n]');
+      const b = e.getBoundingClientRect(); NX.at = [(b.left + b.width / 2) / innerWidth, (b.top + b.height / 2) / innerHeight]; const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2), over = top?.closest('[data-n]');
       if (over && !over.contains(e)) return {ok: true, dead: true};
       if (document.activeElement != e) { document.activeElement?.blur?.(); e.focus?.(); }
       if (e.tagName == 'SELECT') { NX.open = e; return {ok: true}; }
