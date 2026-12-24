@@ -18,7 +18,9 @@ const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const money = v => '$' + Number(v).toFixed(2);
 function save() { localStorage.setItem('S', JSON.stringify(S)); }
 function route() { const [p, q] = (location.hash.slice(1) || '').split('?'); return [p.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } }), new URLSearchParams(q || '')]; }
-function render() { const [p, q] = route(); const h = APP.draw(NX.page, p, q); if (typeof h == 'string') $('#app').innerHTML = h; }
+// Some sites ask `page === 'orders'` for a place inside the site; page is the tab, the place is path[0]. Such places are given as page.
+function place(p) { NX.places ??= new Set([...String(APP.draw).matchAll(/\bpage\s*===?\s*['"]([\w-]+)['"]/g)].map(m => m[1]).filter(x => !APP.tabs.some(t => t.page == x))); return NX.places.has(p[0]) ? p[0] : NX.page; }
+function render() { const [p, q] = route(); const h = APP.draw(place(p), p, q); if (typeof h == 'string') $('#app').innerHTML = h; }
 function go(x) { x = String(x ?? '').replace(/^#?\/?/, ''); if (location.hash.slice(1) == x) render(); else location.hash = x; }
 function toast(t) { let e = $('#toast'); if (!e) { e = document.createElement('div'); e.id = 'toast'; e.setAttribute('role', 'status'); document.body.append(e); } e.textContent = t; e.style.display = 'block'; clearTimeout(e.t); e.t = setTimeout(() => e.style.display = 'none', 4000); }
 
@@ -32,6 +34,21 @@ const NX = {page: '', open: null, errors: [], now: [], slow: 0, turns: 0,
     if (APP.css) { const c = document.createElement('style'); c.textContent = APP.css; document.head.append(c); }
     addEventListener('hashchange', () => { NX.turns++; if (NX.slow && Math.random() < .5) { $('#app').innerHTML = '<p role=status>Loading...</p>'; setTimeout(render, NX.slow); } else render(); scrollTo(0, 0); });
     NX.noise(Q.get('noise') || ''); render(); return NX.errors;
+  },
+  // Opens every page that can be reached by links: which ones throw, and which show the start page instead of their own
+  crawl(most = 60) {
+    const was = location.hash, seen = new Set(['']), list = [''], bad = [], text = () => $('#app').innerText.replace(/\s+/g, ' ').trim();
+    history.replaceState(null, '', '#'); render(); const home = text();
+    for (let k = 0; k < list.length && k < most; k++) {
+      history.replaceState(null, '', '#' + list[k]);
+      try { render(); } catch (e) { bad.push(`#${list[k]} throws ${String(e.message || e).slice(0, 120)}`); continue; }
+      const t = text(), at = list[k].split(/[/?]/)[0];
+      if (at && !['home', NX.page, 'dashboard', 'index', 'main'].includes(at) && t == home && !list[k].includes('?')) bad.push(`#${list[k]} shows the start page instead of its own page`);
+      if (/undefined|NaN|\[object Object\]/.test(t)) bad.push(`#${list[k]} shows "${t.match(/.{0,30}(undefined|NaN|\[object Object\]).{0,20}/)[0]}"`);
+      const kinds = {};
+      for (const a of document.querySelectorAll('#app a[href^="#"]')) { const h = a.getAttribute('href').slice(1).replace(/^\//, ''), kind = h.replace(/[\w-]*\d[\w-]*/g, '1'); if (!seen.has(h) && (kinds[kind] = (kinds[kind] || 0) + 1) <= 2) { seen.add(h); list.push(h); } }
+    }
+    history.replaceState(null, '', was || '#'); render(); return [list.length, bad];
   },
   front() { S = JSON.parse(localStorage.getItem('S')); if (!document.activeElement?.matches('input,textarea,select')) render(); },
   // Things real pages have around their content

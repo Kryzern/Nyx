@@ -16,14 +16,28 @@ def rows(files, part, rng, longest=2.2):
     for f in map(pathlib.Path, files):
         look = f.with_suffix(".audit.json")
         bad = json.loads(look.read_text()) if look.exists() else {}
-        runs += [json.loads(l) for i, l in enumerate(open(f, encoding="utf8")) if not bad.get(str(i))]
+        look = f.with_suffix(".notes.json")
+        notes = json.loads(look.read_text()) if look.exists() else {}
+        for i, l in enumerate(open(f, encoding="utf8")):
+            if bad.get(str(i)):
+                continue
+            runs.append(r := json.loads(l))
+            mine = []                                       # a note he wrote stands under YOUR NOTES from then on
+            for k, s in enumerate(r["steps"]):
+                if mine:
+                    x = s["read"]
+                    at = x.rfind("\nSCREEN NOW (")
+                    s["read"] = x[:at].rstrip("\n")+("\n" if "\nYOUR NOTES:\n" in x[:at] else "\n\nYOUR NOTES:\n")+"\n".join(mine)+"\n\n"+x[at+1:]
+                if notes.get(f"{i}:{k}"):
+                    mine.append(notes[f"{i}:{k}"][:420])
+                    s["wrote"] = f"# {mine[-1]}\n{s['wrote']}"
     ok = [r for r in runs if r["ok"] and HELD(r["app"]) == (part == "held")]
     best = collections.defaultdict(lambda: 99)
     for r in ok:
-        best[r["app"], r["task"]] = min(best[r["app"], r["task"]], len(r["steps"]))
+        best[r["app"], str(r["task"])] = min(best[r["app"], str(r["task"])], len(r["steps"]))
     out, why = [], collections.Counter()
     for r in ok:
-        if not any(s.get("by") == "him" for s in r["steps"]) and len(r["steps"]) > max(3, best[r["app"], r["task"]]*longest):
+        if not any(s.get("by") == "him" for s in r["steps"]) and len(r["steps"]) > max(3, best[r["app"], str(r["task"])]*longest):
             why["long run"] += 1
             continue
         rescue = any(s.get("by") == "him" for s in r["steps"])

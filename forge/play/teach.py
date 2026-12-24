@@ -11,8 +11,11 @@ Answer only with commands, one per line, nothing else:
 c<number>  click that control. c<number> "<text>"  fill a field (this replaces what is in it) or choose that option in a dropdown (Cmb). c<number> ""  empties a field.
 k <keys>  press keys, e.g. k enter, k esc. s down / s up  scroll. find "<words>"  search the whole page, also what is scrolled away. wait <seconds>  only while a page is loading.
 done "<answer>"  when every part is finished or the question can be answered.
-# <note>  optional first line, at most 20 words: facts to remember for later or a short calculation (e.g. # Orrin 187, Vessa 341: 341-187=154). Use it only when
-needed: when you compare, count or calculate, or must carry something to another page or tab. Never use it to describe what you are doing.
+# <note>  a first line, at most 45 words, with facts and working. Write it whenever you count, compare, choose the highest or cheapest, calculate, check a condition,
+or must carry something to another page or tab: name every item with its number, then the result. On a list with several pages note each page before you go on.
+Examples: # paid: Ana, Ben, Lin, Omar = 4    # page 1 of 3: cheapest in stock Moss Jacket $27 (Oat Vest $19 is sold out)    # Table 5 minimum $60, plus 100 = 160
+    # 85 guests, over 80: so 32A    # done: watched, cart; left: display name
+For plain clicking and filling write no note, and never describe what you are doing.
 Rules:
 - Be quick: send every step you already know in one answer (fill several fields and press the button together). A click that opens a new page, tab or dialog comes last, because the numbers change after it.
 - Take the shortest way: search, filter or sort instead of paging through. Do not visit pages you do not need.
@@ -78,8 +81,8 @@ async def play(b, http, app, i, seed, noise, rng, ask, most=22, goal=None, start
     t0 = time.time()
     try:
         await asyncio.wait_for(r.open(), 30)
-        says = await r.tabs[0].run(f"NX.tasks()[0][{i}].say")
-        row["goal"] = goal or rng.choice(says)
+        wants = [rng.choice(await r.tabs[0].run(f"NX.tasks()[0][{k}].say")) for k in (i if isinstance(i, list) else [i])]
+        row["goal"] = goal or joined(wants, rng)
         m = await r.start(row["goal"])
         answer = None
         for turn in range(most):
@@ -113,7 +116,11 @@ async def play(b, http, app, i, seed, noise, rng, ask, most=22, goal=None, start
         if answer is None:
             row["why"] = row["why"] or "out of steps"
         else:
-            good, row["reference"], question, same = await r.judge(i, answer)
+            if isinstance(i, list):                         # several wishes in one request: every one must be right
+                each = [await r.judge(k, answer) for k in i]
+                good, question, row["reference"] = all(x[0] for x in each), any(x[2] for x in each), " + ".join(str(x[1]) for x in each)
+            else:
+                good, row["reference"], question, same = await r.judge(i, answer)
             row["ok"], row["question"], row["why"] = good, question, "" if good else "check"
         if r.errors:
             row["errors"] = list(dict.fromkeys(r.errors))[:3]
@@ -123,6 +130,35 @@ async def play(b, http, app, i, seed, noise, rng, ask, most=22, goal=None, start
         await r.close()
     row["s"] = round(time.time()-t0, 1)
     return row
+
+
+def joined(wants, rng):
+    """Two or three wishes as one request, the way people say it."""
+    if len(wants) == 1:
+        return wants[0]
+    wants = [w.strip() for w in wants]
+    small = lambda w: w[0].lower()+w[1:] if w[:2] != "I " and w[:2] != "I'" and w[1:2].islower() else w
+    bare = [w.rstrip(".") for w in wants]
+    kind = rng.randrange(5)
+    if kind == 0:
+        return " ".join(w if w[-1] in ".?!" else w+"." for w in wants)
+    if kind == 1:
+        return "; then ".join([bare[0], *map(small, bare[1:])])
+    if kind == 2:
+        return ", and also ".join([bare[0], *map(small, bare[1:])])
+    if kind == 3:
+        return " ".join(f"{k}) {w}" for k, w in enumerate(wants, 1))
+    return ". After that, ".join([bare[0], *map(small, bare[1:])])+"."
+
+
+def bundles(apps, n, rng, part):
+    """Like pairs, with two or three tasks of the same site."""
+    good = json.loads((apps/"good.json").read_text())
+    names, out = sorted(a for a in good if len(good[a]) >= 4 and part(a)), []
+    while len(out) < n:
+        rng.shuffle(names)
+        out += [(a, sorted(rng.sample([int(x) for x in good[a]], rng.choice([2, 2, 3]))), rng.randrange(10, 100000)) for a in names]
+    return out[:n]
 
 
 def teacher(http, effort):
@@ -150,15 +186,17 @@ async def main():
     async with Browser(apps, 8914) as b, aiohttp.ClientSession() as http:
         ask = teacher(http, effort)
 
-        async def one(a, i, seed):
+        async def one(a, i, seed, noise):
             async with gate:
-                row = await play(b, http, a, i, seed, rng.choice(NOISE), random.Random(seed), ask)
+                row = await play(b, http, a, i, seed, noise, random.Random(seed), ask)
             done.append(row)
             with open(out, "a", encoding="utf8") as f:
                 f.write(json.dumps(row)+"\n")
             if len(done) % 50 == 0:
                 print(f"{len(done)}/{n} passed {sum(r['ok'] for r in done)} steps {sum(len(r['steps']) for r in done)} {time.time()-t0:.0f} s ${SPENT[0]:.2f}", flush=True)
-        await asyncio.gather(*(one(*p) for p in pairs(apps, n, rng)))
+        exam = sys.argv[6] if len(sys.argv) > 6 else ""          # a fixed list of tasks, or: training sites only
+        todo = json.loads(pathlib.Path(exam).read_text())[:n] if exam else [(*p, rng.choice(NOISE)) for p in (bundles if "many" in out.stem else pairs)(apps, n, rng, lambda a: int(a[1:]) % 10 != 7)]
+        await asyncio.gather(*(one(*p) for p in todo))
     ok = [r for r in done if r["ok"]]
     print(f"{len(ok)} of {len(done)} passed, {sum(len(r['steps']) for r in ok)} steps kept, {time.time()-t0:.0f} s, ${SPENT[0]:.2f}")
 

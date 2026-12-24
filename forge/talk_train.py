@@ -147,13 +147,25 @@ def main(a):
         return tot/max(n, 1)
     if held:
         check("before")
-    start, tot, n, good, seen, words, norm = time.time(), 0., 0., 0, 0, 0, 0.
+    start, tot, n, good, seen, words, norm, tight = time.time(), 0., 0., 0, 0, 0, 0., 0
     for k, b in enumerate(plan, 1):
-        loss, w, g = t.loss([rows[i] for i in b])
-        if not torch.isfinite(loss):
-            raise FloatingPointError("loss is not a number")
-        (loss/(w*a.gather)).backward()
-        tot, n, good, seen, words = tot+loss.item(), n+w, good+g, seen+len(b), words+sum(len(rows[i][0])+len(rows[i][1]) for i in b)
+        parts = [b]
+        while parts:
+            some = parts.pop()
+            try:
+                loss, w, g = t.loss([rows[i] for i in some])
+                if not torch.isfinite(loss):
+                    raise FloatingPointError("loss is not a number")
+                (loss/(w*a.gather)*(len(some)/len(b))).backward()
+                tot, n, good, seen, words = tot+loss.item(), n+w, good+g, seen+len(some), words+sum(len(rows[i][0])+len(rows[i][1]) for i in some)
+            except torch.OutOfMemoryError:                  # memory in pieces: tidy up, then the same in two halves
+                loss = None
+                torch.cuda.empty_cache()
+                tight += 1
+                if len(some) > 1:
+                    parts += [some[:len(some)//2], some[len(some)//2:]]
+                elif tight > 60:
+                    raise
         if k % a.gather == 0:
             norm = float(nn.utils.clip_grad_norm_(t.params, 1.))
             opt.step()
@@ -161,7 +173,8 @@ def main(a):
             sched.step()
         if k % (5 if a.smoke else 100) == 0 or k == len(plan):
             m = (time.time()-start)/60
-            print(f"{k}/{len(plan)} loss {tot/n:.4f} whole {good/seen:.2f} | {words/(m*60):.0f} tokens/s, {m:.1f} min, {m/k*(len(plan)-k):.0f} left, norm {norm:.2f}, peak {torch.cuda.max_memory_allocated()/2**30:.1f} GB", flush=True)
+            print(f"{k}/{len(plan)} loss {tot/n:.4f} whole {good/seen:.2f} | {words/(m*60):.0f} tokens/s, {m:.1f} min, {m/k*(len(plan)-k):.0f} left, norm {norm:.2f}, peak {torch.cuda.max_memory_allocated()/2**30:.1f} GB, {tight} tight", flush=True)
+            torch.cuda.empty_cache()
             tot, n, good, seen = 0., 0., 0, 0
         if (not a.smoke or a.saves == 1) and (k % max(1, len(plan)//a.saves) == 0 or k == len(plan)):
             l = check(f"{k}") if held else 0
@@ -187,5 +200,5 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--smoke", type=int, default=0)
     torch.set_num_threads(3)
-    torch.cuda.set_per_process_memory_fraction(.93)
+    torch.cuda.set_per_process_memory_fraction(.84)
     main(p.parse_args())

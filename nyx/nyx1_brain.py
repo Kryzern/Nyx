@@ -237,7 +237,7 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
 def noted(text: str) -> str:
     """A line he starts with # is a note to himself."""
     m = re.match(r"\s*#\s*(.+)", text)
-    return m[1].strip()[:200] if m else ""
+    return m[1].strip()[:420] if m else ""
 
 
 def as_written(text: str, asked: str) -> str:
@@ -442,7 +442,7 @@ class Session:
     async def send_client_content(self, *, turns: Any = None, turn_complete: bool = True, **_: Any) -> None:
         for t in turns if isinstance(turns, list) else [turns] if turns else []:
             for p in t.get("parts") or []:
-                if p.get("text"):
+                if p.get("text") and p["text"] != "[screen now]":
                     self.notes.append(str(p["text"])[:400])
         if turn_complete:
             self.ready()
@@ -522,7 +522,7 @@ class Session:
             change = {}
         came = [str(x) for x in (change.get("appeared") or () if isinstance(change, dict) else [change]) if not self.HIDE.match(str(x))]
         # "Link:Cart (2)" is new where "Link:Cart (0)" was: often the only sign that it worked.
-        came = [c for c in self.controls if c not in were and re.search(r"\(\d+\)|^(Btn|Link|Tab):", c)][:4] + came if were else came
+        came = [c for c in self.controls if c not in were and re.search(r"\(\d+\)$" if PLAN else r"\(\d+\)|^(Btn|Link|Tab):", c)][:4] + came if were else came
         came = [c for c in came if not c.startswith("Address and search bar")]
         left = [str(x) for x in (change.get("disappeared") or () if isinstance(change, dict) else ()) if not self.HIDE.match(str(x))]
         if not came and left:                               # a dialog that closed is the sign that its button worked

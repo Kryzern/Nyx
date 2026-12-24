@@ -435,6 +435,21 @@ _CLAUSE_SPLIT = re.compile(
     r"\s+\b(?:and\s+instead|and\s+then|instead|then|and|also|but)\b\s+(?=" + _CLAUSE_LOOKAHEAD + r")")
 
 
+LOADING = re.compile(r"\s*(?:loading|please wait|just a moment|one moment|saving|sending|searching|working)\b[^|]{0,12}", re.I)
+
+
+def not_there_yet(before: Sequence[str], now: Sequence[str], gone: float) -> bool:
+    """The page changed, but this is not its answer: it says it is loading, only its address is new, or most of it is
+    missing (a frame waiting for its content)."""
+    old = set(before)
+    new = [x for x in now if x not in old]
+    if gone < 1.8 and any(LOADING.fullmatch(x) for x in new):
+        return True
+    if gone < .9 and len(new) == 1 and new[0].startswith("Address and search bar"):
+        return True
+    return gone < .5 and len(before) >= 12 and len(now) < len(before) * .35
+
+
 def _spinner_shown(root: int) -> bool:
     """A loading circle in the window: a progress bar about as high as an icon (a real bar is flat)."""
     try:
@@ -4618,25 +4633,29 @@ class StreamAgent:
                     return
         await asyncio.to_thread(self.bus.wait_settled, quiet, ceiling, region)
 
-    async def _wait_words(self, before: list[str], nothing_s: float, max_s: float = 2.5) -> None:
+    async def _wait_words(self, before: list[str], nothing_s: float, max_s: float = 2.5, same: int = 1) -> None:
         """Go on the moment the page's words have changed and read the same twice running (12-24: timers and pixels
         took 0.63 s of every act; a page usually answers in a tenth of that). nothing_s: when to believe that
         nothing will change. A page that is empty or shows a loading circle is not an answer yet."""
-        t0, last, reads, how = time.perf_counter(), None, 0, "ceiling"
+        t0, last, reads, how, alike = time.perf_counter(), None, 0, "ceiling", 0
         while (gone := time.perf_counter() - t0) < max_s and not self._overridden():
             now, reads = await asyncio.to_thread(self._viewport_text), reads + 1
             if now and now != before:
-                if now == last and not await asyncio.to_thread(_spinner_shown, self.root):
+                alike = alike + 1 if now == last else 0
+                if not_there_yet(before, now, gone):
+                    alike = 0
+                if alike >= same and not await asyncio.to_thread(_spinner_shown, self.root):
                     how = "settled"
                     break
-                if gone > 1.2 and last and len(set(now) ^ set(last)) <= 3:
-                    how = "ticking"                     # a clock or a counter on an otherwise finished page
+                if gone > .6 and last and alike == 0 and not not_there_yet(before, now, gone) and len(set(now) ^ set(last)) <= 3:
+                    how = "ceiling"                     # a clock or a counter on an otherwise finished page
                     break
             elif now and gone >= nothing_s:
                 how = "idle"
                 break
             last = now
             await asyncio.sleep(0.025)
+        self._words_now = now if how in ("settled", "idle") else None          # read a moment ago: no need to read it again
         self._last_settle = {"result": how, "ms": round((time.perf_counter() - t0) * 1000, 1), "reads": reads, "words": True}
 
     async def _wait_page(self, before: list[str], max_s: float = 3.0) -> None:
@@ -6120,7 +6139,9 @@ class StreamAgent:
                      and os.environ.get("SLIP_ONE_WAIT", "1") != "0")
         if (os.environ.get("SLIP_FAST_WAIT", "0") != "0" and text_before and isinstance(self.desk, DisplayDesk)
                 and __import__('bg_input').is_chromium(self.root) and not (actions and _nav_only(actions))):
-            await self._wait_words(text_before, 0.9 if page_next else 0.12 if local else 0.35)
+            # A tab that was in the background fills its tree little by little: look a little longer.
+            tab = any(str(a.target_label or "").startswith("Tab:") or a.op == "key" and re.search(r"ctrl\+(?:shift\+)?(?:tab|t|w|[1-9])$", (a.keys or "").lower()) for a in actions)
+            await self._wait_words(text_before, 0.9 if page_next else 0.12 if local else 0.35, same=4 if tab else 1 if local else 2)
             self._page_before = None
         elif page_next:
             pass   # _wait_page below waits for the page AND a quiet screen; settling first doubled it (12-18)
@@ -6138,11 +6159,19 @@ class StreamAgent:
         if page_before is not None and isinstance(self.desk, DisplayDesk):
             await self._wait_page(page_before)
         getattr(self, "_tm", []).append(("settle", time.perf_counter()))
-        await self.send_frame()                  # the model's next call sees this action's effect
+        words, self._words_now = getattr(self, "_words_now", None), None
+        if words:                                # fast wait: the picture is taken while the list is read
+            frame = asyncio.ensure_future(self.send_frame())
+            await asyncio.sleep(0)
+            _, listing = self._controls(self._observation()[0])
+            await frame
+        else:
+            await self.send_frame()              # the model's next call sees this action's effect
         getattr(self, "_tm", []).append(("frame", time.perf_counter()))
         self._last_changed = bool(self.payload) and self.payload.images[0] != before_frame
         obs2, _ = self._observation()
-        _, listing = self._controls(obs2)
+        if not words:
+            _, listing = self._controls(obs2)
         # Report points in the model's own 0..1000 frame space. Live (Excalidraw): results said
         # "drag((530, 465)->(830, 580))" in screen pixels; the model reused 830 as a 0..1000 x
         # and drew the next shape far off to the right.
@@ -6162,8 +6191,8 @@ class StreamAgent:
                                  + ". NOTHING was clicked or typed for that step: the screen was still changing. "
                                  "Look at the latest frame; if the target is still there, send the same step again.")
         getattr(self, "_tm", []).append(("observe", time.perf_counter()))
-        text_now = self._viewport_text()
-        if os.environ.get("SLIP_TAB_REGROW", "1") != "0" and any(
+        text_now = words or self._viewport_text()
+        if not words and os.environ.get("SLIP_TAB_REGROW", "1") != "0" and any(
                 (a.op == "click" and str(a.target_label or "").startswith("Tab:"))
                 or (a.op == "key" and re.fullmatch(r"ctrl\+(?:shift\+)?(?:tab|pageup|pagedown|pgup|pgdn|[1-9])",
                                                    (a.keys or "").lower().replace(" ", "")))
@@ -6781,7 +6810,7 @@ class StreamAgent:
             if caret and field_matches(want, caret):
                 # Pages can move the cursor back a moment later (a suggestion picked by the
                 # click returns focus to its input): confirm it stayed.
-                time.sleep(0.15)
+                time.sleep(0.04 if os.environ.get("SLIP_FAST_WAIT", "0") != "0" else 0.15)
                 again = self._caret_field()
                 if again and field_matches(want, again):
                     return None

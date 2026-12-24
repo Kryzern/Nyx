@@ -7,7 +7,7 @@ os.environ.setdefault("SLIP_NYX1_PLAN", "1")
 import aiohttp
 from env import Browser, brain
 from gen_apps import SPENT
-from teach import NOISE, pairs, play, teacher
+from teach import NOISE, bundles, pairs, play, teacher
 
 HELD = lambda a: int(a[1:]) % 10 == 7                       # sites he never sees in training
 
@@ -16,7 +16,7 @@ async def main():
     apps, out, n, part = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
     wide, rng, t0, done, think = int(sys.argv[5]) if len(sys.argv) > 5 else 4, random.Random(f"{part}{n}"), time.time(), [], []
     gate, turn = asyncio.Semaphore(wide), asyncio.Lock()
-    todo = [tuple(p) for p in json.loads(pathlib.Path(part).read_text())[:n]] if part.endswith(".json") else [(*p, rng.choice(NOISE)) for p in pairs(apps, n, rng, HELD if part == "held" else lambda a: not HELD(a))]
+    todo = [tuple(p) for p in json.loads(pathlib.Path(part).read_text())[:n]] if part.endswith(".json") else [(*p, rng.choice(NOISE)) for p in (bundles if "many" in out.stem else pairs)(apps, n, rng, HELD if part == "held" else lambda a: not HELD(a))]
     async with Browser(apps, 8915) as b, aiohttp.ClientSession() as http:
         help_him = teacher(http, "low")
 
@@ -46,7 +46,7 @@ async def main():
 
         async def one(a, i, seed, noise):
             async with gate:
-                row = await play(b, http, a, i, seed, noise, random.Random(seed), ask, most=26 if part == "mix" else 16)
+                row = await play(b, http, a, i, seed, noise, random.Random(seed), ask, most=26 if part == "mix" or isinstance(i, list) else 16)
             done.append(row)
             with open(out, "a", encoding="utf8") as f:
                 f.write(json.dumps(row)+"\n")

@@ -10,7 +10,7 @@ SEEDS = (1, 2, 3)
 
 async def test(b, name, gate):
     """-> (sound tasks, what is wrong as text for the writer)"""
-    sound, wrong = collections.defaultdict(list), []
+    sound, wrong, pages = collections.defaultdict(list), [], [0]
     async with gate:
         for seed in SEEDS:
             r = Run(b, name, seed)
@@ -25,6 +25,13 @@ async def test(b, name, gate):
                     if one == await r.now.run("$('#app').innerText"):
                         wrong.append(f"seed {seed}: DEAD MENU: both browser tabs show the same page. draw(page, path, q) must draw a different site for each name in APP.tabs: check `page` first, then path")
                     await r.turn(0)
+                for i in range(len(r.tabs)):
+                    await r.turn(i)
+                    n, bad = await r.now.run("NX.crawl()")
+                    pages[0] += n
+                    if bad:
+                        wrong.append(f"seed {seed}: BROKEN PAGES in tab {r.now.page!r}: "+"; ".join(bad[:6])+". draw(page, path, q): `page` is always the fixed tab name, path[0] is the place from href='#place'; r exists only in world and tasks")
+                await r.turn(0)
                 x = await r.exam()
                 if x.get("broken"):
                     wrong.append(f"seed {seed}: {x['broken']}")
@@ -72,7 +79,7 @@ async def main():
     apps, rounds = pathlib.Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 2
     spec = (pathlib.Path(__file__).parent/"SPEC.md").read_text("utf8")
     known = json.loads((apps/"good.json").read_text()) if (apps/"good.json").exists() else {}
-    todo, wrong = [f for f in sorted(apps.glob("a*.js")) if (f.stem not in known or "two" in sys.argv and int(f.stem[1:]) % 4 == 3) and f.stat().st_size], {}
+    todo, wrong = [f for f in sorted(apps.glob("a*.js")) if (f.stem not in known or "all" in sys.argv or "two" in sys.argv and int(f.stem[1:]) % 4 == 3) and f.stat().st_size], {}
     async with Browser(apps, 8912) as b, aiohttp.ClientSession() as http:
         for k in range(rounds+1):
             t, gate = time.time(), asyncio.Semaphore(16)
@@ -81,7 +88,7 @@ async def main():
             for f, (sound, bad) in zip(todo, got):
                 if len(sound) >= len((known.get(f.stem) or {})):
                     known[f.stem] = sound
-                if len(sound) < 8 or any("errors while" in w or "first page" in w or "DEAD MENU" in w for w in bad):
+                if len(sound) < 8 or any("errors while" in w or "first page" in w or "DEAD MENU" in w or "BROKEN PAGES" in w for w in bad):
                     again.append(f)
                     wrong[f.stem] = bad
             (apps/"good.json").write_text(json.dumps(known))
