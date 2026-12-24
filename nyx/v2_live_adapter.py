@@ -1319,6 +1319,9 @@ def _read_uia_screen_controls(hwnd: int, max_controls: int = 400, *,
         import date_field
         web = date_field.on_web(hwnd)
         cr.AddProperty(30004)                         # what kind of control, in words
+        plain_items = web and __import__("os").environ.get("SLIP_ROW_NAMES", "0") != "0"
+        for pid_ in (30009, 30036) if plain_items else ():
+            cr.AddProperty(pid_)                      # takes the keyboard; can be selected
         try:
             cr.AddProperty(30174)                     # IsDialog (Windows 10 1703+)
             has_dialog = True
@@ -1366,6 +1369,8 @@ def _read_uia_screen_controls(hwnd: int, max_controls: int = 400, *,
                 if not name:
                     continue
                 kind = el.CachedControlType
+                if plain_items and kind == 50007 and not (el.GetCachedPropertyValue(30009) or el.GetCachedPropertyValue(30036)):
+                    kind = 50020                      # a line of a list is words, not something to press
                 if web and (kind := date_field.listed(kind, name, el.CachedLocalizedControlType)) is None:
                     continue
                 out.append({"name": name, "bounds": (l, t, right, b), "enabled": bool(el.CachedIsEnabled),
