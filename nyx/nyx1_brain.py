@@ -189,6 +189,8 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
         said = m["q"].strip()
         quoted = re.match(r'"(.*?)"(?:\s|$)', said) or re.match(r'"(.*)"', said)
         said = quoted[1] if quoted else said.strip('"') if m["w"] or m["x"] else ""      # words after "c4" are only talk
+        if not said and m["op"] and m["op"].lower() == "c" and re.fullmatch(r"\S{2,}", m["q"].strip()) and (name(m["n"]) or "").startswith("Edit:"):
+            said = m["q"].strip()                           # one word for a field, without the quotes
         if m["w"]:
             w = m["w"].lower()
             if w == "t":
@@ -226,6 +228,13 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
         elif m["s"]:
             steps.append({"op": "scroll", "scroll_delta": -5 if m["s"].lower() == "down" else 5})
     return ("act", {"steps": steps[:8]}) if steps else None
+
+
+def as_written(text: str, asked: str) -> str:
+    """A password with the . ! or ? the user wrote right behind it: he takes that for the end of the sentence (12-24)."""
+    found = re.findall(r"(?<!\S)[\"'(]?" + re.escape(text) + r"([.!?]+)(?=[\"')]?(?:\s|$))", asked) if text else []
+    plain = re.search(r"(?<!\S)" + re.escape(text) + r"(?=\s|$)", asked) if text else None
+    return text + found[-1] if found and not plain else text
 
 
 def misplaced(text: str, controls: list[str]) -> str:
@@ -641,6 +650,12 @@ class Session:
         if (got and got[0] == "act" and [s.get("target_label") for s in got[1]["steps"]] == ["Edit:Address and search bar"]
                 and site and _host(site[1]) != _host(self.page(self.screen))):       # he opened the bar for the site he was given
             got[1]["steps"] += [{"op": "type", "text": site[1].rstrip(".,")}, {"op": "key", "keys": "enter"}]
+        if got and got[0] == "act":
+            for before, step in zip(got[1]["steps"], got[1]["steps"][1:]):
+                if step.get("op") == "type" and re.search(r"pass(?:word|code|phrase)?\b", str(before.get("target_label") or ""), re.I):
+                    full = as_written(str(step.get("text") or ""), f"{self.past}\n{self.goal}")
+                    if not any(f"type {full}" in d for d in self.did):      # turned down with it: then his way
+                        step["text"] = full
         return text, got
 
     async def receive(self):

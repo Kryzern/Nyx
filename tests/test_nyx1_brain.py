@@ -178,6 +178,17 @@ class Memory(unittest.TestCase):
             b.ask = lambda heat: "c2"                                        # thrown onto a shop: no answers there, go back
             self.assertEqual(b.decide(0.)[0], "c2")
 
+    def test_a_password_keeps_its_period(self):
+        from nyx1_brain import as_written
+        self.assertEqual(as_written("Tree42$", "log in with ada and Tree42$."), "Tree42$.")
+        self.assertEqual(as_written("Tree42$", "the password is Tree42$. you forgot the end"), "Tree42$.")
+        self.assertEqual(as_written("Tree42$", "use Tree42$, then log in"), "Tree42$")
+        self.assertEqual(as_written("Tree42$", "use Tree42$ to log in"), "Tree42$")
+        s = Session("log in with ada and Tree42$.", lambda *_: None)
+        s.listed = ["Edit:User", "Edit:Password"]
+        s.ask = lambda heat: 'c1 "ada"\nc2 Tree42$\nk enter'
+        self.assertEqual([x.get("text") for x in s.decide(0.)[1][1]["steps"] if x["op"] == "type"], ["ada", "Tree42$."])
+
     def test_the_last_check_agrees(self):
         _won["g"] = time.monotonic()
         self.assertTrue(asyncio.run(check("g", None, ""))["done"])

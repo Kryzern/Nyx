@@ -1018,18 +1018,29 @@ class ClosedLoopAgent:
             inner = [q for q in (tuple(int(v) for v in k.bounds) for k in candidates or [] if k.bounds)
                      if box and q != box and box[0] <= q[0] and box[1] <= q[1] and q[2] <= box[2] and q[3] <= box[3]]
 
+            def _aim(p):
+                if not box or os.environ.get("SLIP_BESIDE_POPUP", "1") == "0":
+                    return p
+                # Looked at now, not when the steps were planned: typing the user name is what opens the bubble.
+                try:
+                    import bg_input
+                    to = bg_input.beside_popup((p[0] + ml, p[1] + mt), box, bg_input.popup_rects(root), inner)
+                    return (to[0] - ml, to[1] - mt)
+                except Exception:
+                    return p
+
             def _click(c=cmd, p=local, f=field):
                 self.desk.expect_field = f
-                if box and os.environ.get("SLIP_BESIDE_POPUP", "1") != "0":
-                    # Looked at now, not when the steps were planned: typing the user name is what opens the bubble.
-                    try:
-                        import bg_input
-                        at = (p[0] + ml, p[1] + mt)
-                        to = bg_input.beside_popup(at, box, bg_input.popup_rects(root), inner)
-                        p = (to[0] - ml, to[1] - mt)
-                    except Exception:
-                        pass
-                return self._run_desk([f"{c} {p[0]} {p[1]}"], root)
+                at = _aim(p)
+                try:
+                    return self._run_desk([f"{c} {at[0]} {at[1]}"], root)
+                except RuntimeError as exc:
+                    # A popup opened under the click; nothing was pressed yet. Once more, beside it.
+                    if "Button changed before activation" not in str(exc):
+                        raise
+                    time.sleep(0.15)
+                    at = _aim(p)
+                    return self._run_desk([f"{c} {at[0]} {at[1]}"], root)
             return Step(
                 name=f"agent_{spec.op}_{obs.scene_id}_{index}",
                 action=_click,
