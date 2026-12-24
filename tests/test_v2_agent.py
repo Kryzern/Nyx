@@ -52,6 +52,13 @@ class ScriptedLiveSession:
 
 
 class ResolveTests(unittest.TestCase):
+    def test_keys_leave_the_users_own_cursor_alone(self) -> None:
+        import v2_agent
+        from unittest import mock
+        for cls, moves in (("Chrome_WidgetWin_1", False), ("Notepad", False), ("GHOST_WindowClass", True)):
+            with mock.patch("win32gui.GetClassName", return_value=cls):
+                self.assertEqual(v2_agent._keys_follow_pointer(1), moves)
+
     def test_closest_label(self) -> None:
         from v2_agent import closest_label
 

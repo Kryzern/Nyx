@@ -7455,6 +7455,9 @@ class StreamAgent:
             intro += "\n" + gn
         caret = self._caret_field()
         intro += f"\nText cursor now: {caret_note(caret)}"
+        if hasattr(self.session, "first_screen"):
+            # nyx-1 keeps no conversation: without the page's text he said "no game is on screen" on a game (12-24).
+            self.session.first_screen(await asyncio.to_thread(self._viewport_text))
         await self.session.send_realtime_input(text=intro)
         if persistent and not goal and os.environ.get("SLIP_QUIET_INTRO", "1") != "0":
             # 12-19 live: the model answered these screen notes before anyone spoke and opened

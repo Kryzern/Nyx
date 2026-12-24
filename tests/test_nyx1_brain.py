@@ -153,6 +153,28 @@ class Memory(unittest.TestCase):
         s.screen, s.controls, s.fields = [here, "3"], ["Btn:Back", "Btn:Open menu"], True
         self.assertEqual(s.decide(0.)[1][0], "wait")
 
+    def test_goes_on_with_the_same_game(self):
+        import tempfile
+        from unittest import mock
+        import nyx1_brain
+        here = ['Address and search bar = "game.test"', "Name a river"]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(nyx1_brain, "LAST_GAME", Path(d) / "g.json"):
+            a = Session("open game.test and play with rare answers", lambda *_: None)
+            a.home, a.fields, a.tried, a.screen = "game.test", True, {"okavango"}, here
+            a.remember()
+            b = Session("click next and continue", lambda *_: None)
+            b.first_screen(here)
+            self.assertTrue(b.quiz and b.home == "game.test" and "okavango" in b.tried and "rare answers" in b.goal)
+            c = Session("turn the sound off", lambda *_: None)               # same page, another wish
+            c.first_screen(here)
+            self.assertFalse(c.quiz or c.home)
+            b.controls = ["Btn:Next"]
+            self.assertEqual(b.decide(0.)[1][1]["steps"][0]["target_label"], "Btn:Next")
+            b.controls, b.post = ["Edit:Your answer", "Btn:Next"], lambda body: "OBVIOUS: Nile\nRARE: Okavango, Lena"
+            got = b.decide(0.)[1]
+            self.assertEqual([x["op"] for x in got[1]["steps"]], ["click", "type"])
+            self.assertEqual(b.think_up(), "Lena")
+
     def test_the_last_check_agrees(self):
         _won["g"] = time.monotonic()
         self.assertTrue(asyncio.run(check("g", None, ""))["done"])

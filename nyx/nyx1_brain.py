@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+from pathlib import Path
 import time
 import urllib.request
 from types import SimpleNamespace as NS
@@ -306,6 +307,10 @@ def _host(page: str) -> str:
     return re.sub(r"^www\.", "", re.split(r"[/?#]", page.split("://")[-1])[0]).lower()
 
 
+LAST_GAME = Path(__file__).resolve().parents[1] / "results" / "nyx1_game.json"
+GOES_ON = re.compile(r"\b(continue|keep (?:going|playing)|go on|carry on|resume|finish|next|again|still)\b", re.I)
+
+
 class Session:
     """The part of a Gemini Live session that v2_stream uses."""
     brain = NAME
@@ -322,6 +327,7 @@ class Session:
         self.earlier: dict[str, str] = {}                   # page address -> what it said
         self.last, self.notes, self.past = "", [], ""
         self.open: tuple[str, str] | None = None            # the call that waits for its result
+        self.asked, self.going_on = goal, False
         self.home, self.fields = "", False                  # the game's site, and whether it is one you type in
         self.away: set[str] = set()                         # buttons that turned out to be ads
         self.ideas: dict[str, list[str]] = {}
@@ -357,6 +363,36 @@ class Session:
         self.open = None
         self.ready()
 
+    @property
+    def quiz(self) -> bool:
+        return self.going_on or bool(QUIZ.search(self.goal))
+
+    def first_screen(self, lines: Any) -> None:
+        """What the page says before his first step. If it is the game he was in, he goes on with it."""
+        self.screen = [str(t) for t in lines] if isinstance(lines, list) else []
+        here = _host(self.page(self.screen))
+        try:
+            was = json.loads(LAST_GAME.read_text("utf8"))
+        except (OSError, ValueError):
+            return
+        if not SHORT or not here or was.get("home") != here or time.time() - was.get("at", 0) > 7200:
+            return
+        name = here.split(".")[-2] if "." in here else here
+        if not (self.quiz or GOES_ON.search(self.goal) or name in self.goal.lower()):
+            return                                          # he is on that page but wants something else there
+        self.home, self.fields, self.tried, self.going_on = here, bool(was.get("fields")), set(was.get("tried") or []), True
+        if was.get("goal") and was["goal"].lower() != self.goal.lower():
+            self.goal = f"{self.goal} (goes on with: {was['goal']})"
+        self.log(f"[nyx-1 brain] going on with the game on {here}; {len(self.tried)} answers used so far")
+
+    def remember(self) -> None:
+        if self.home and self.quiz and _host(self.page(self.screen)) == self.home:
+            try:
+                LAST_GAME.write_text(json.dumps({"home": self.home, "fields": self.fields, "tried": sorted(self.tried)[-80:], "at": time.time(),
+                                                 "goal": self.goal.split(" (goes on with: ")[-1].rstrip(")")}), "utf8")
+            except OSError:
+                pass
+
     def ready(self) -> None:
         if self.open is None:
             self.wake.set()
@@ -379,7 +415,7 @@ class Session:
                     and pressed[-1].startswith("Btn:") and "address" not in (self.open or ("", ""))[1].lower()):
                 self.away.add(pressed[-1])                  # a button that throws you onto another site is an ad
                 self.notes.append(f"'{pressed[-1]}' was an ad and opened {host(after)}. Go back to the tab of {host(before)}.")
-            if not self.home and host(before) and host(before) == host(after) and pressed and pressed[-1].startswith("Btn:") and QUIZ.search(self.goal):
+            if not self.home and host(before) and host(before) == host(after) and pressed and pressed[-1].startswith("Btn:") and self.quiz:
                 self.home = host(after)                     # he pressed something and stayed: this is where the game is
             if self.screen and before != after:             # leaving a page: keep what it said
                 self.earlier.pop(before, None)
@@ -429,7 +465,7 @@ class Session:
         controls.sort(key=lambda c: ":" not in c.split(" ")[0])         # things to press first, plain text last
         if SHORT:                                           # what can be pressed; the plain text is in SCREEN NOW already
             controls = [c for c in controls if ":" in c.split(" ")[0]]
-            if QUIZ.search(self.goal):                      # he favours what is at the top: there the game itself, not its menu
+            if self.quiz:                      # he favours what is at the top: there the game itself, not its menu
                 controls.sort(key=lambda c: 2 if ASIDE.match(c) else 1 if BROWSER.match(c) else 0)
                 if self.home and _host(self.page(self.screen)) == self.home:         # in the game: only the game's own controls
                     controls = [c for c in controls if not ASIDE.match(c) and not BROWSER.match(c)
@@ -465,9 +501,12 @@ class Session:
 
     def own_answer(self, got: tuple[str, dict[str, Any]] | None) -> dict[str, Any] | None:
         """The step that types an answer he has to come up with himself: in a quiz or word game, not in a form or a search."""
-        if not got or got[0] != "act" or not QUIZ.search(self.goal):
+        if not got or got[0] != "act" or not self.quiz:
             return None
         steps = got[1]["steps"]
+        if (self.home and len(steps) == 1 and steps[0].get("op") == "click" and str(steps[0].get("target_label")).startswith("Edit:")
+                and not BROWSER.match(steps[0]["target_label"])):
+            steps.append({"op": "type", "text": ""})        # he opened the answer box: the answer belongs in it
         for i, s in enumerate(steps):
             field = str(steps[i - 1].get("target_label") or "") if i else ""
             if s.get("op") == "type" and (not field or field.startswith("Edit:")) and not re.search(r"address|search|name\b|mail", field, re.I):
@@ -491,7 +530,7 @@ class Session:
                         "One line: RARE: and 6 correct answers, separated by commas."), 150, 0. if not self.tried else .4)
             m = re.search(r"RARE:\s*(.+)", said)
             plain = {t.strip().lower() for t in (re.search(r"OBVIOUS:\s*(.+)", said) or ["", ""])[1].split(",")}
-            self.ideas[asked] = [t for t in (re.sub(r"\s*\(.*?\)|[.*\"]", "", x).strip() for x in (m[1] if m else "").split(","))
+            self.ideas[asked] = [t for t in dict.fromkeys(re.sub(r"\s*\(.*?\)|[.*\"]", "", x).strip() for x in (m[1] if m else "").split(","))
                                  if 1 < len(t) < 60 and t.lower() not in plain]
             self.log(f"[nyx-1 brain] asked: {asked[:80]!r}; thought of {self.ideas[asked]}")
         return fresh()
@@ -573,12 +612,22 @@ class Session:
             self.prompt()
             if not self.listed:                             # between two rounds there is nothing to press: no need to ask him
                 return "wait 1", ("wait", {"seconds": 1.0})
+            if (any(re.search(r"\bagain to confirm\b", t, re.I) for t in self.said(self.screen))
+                    and not (self.did and self.did[-1].startswith("key enter"))):
+                return "k enter", ("act", {"steps": [{"op": "key", "keys": "enter"}]})
+            boxes = [c for c in self.listed if c.startswith("Edit:")]
+            if len(boxes) == 1 and self.think_up():         # a question and one answer box: only the answer is his to find
+                return "answer", ("act", {"steps": [{"op": "click", "target_label": boxes[0]}, {"op": "type", "text": ""}]})
+            one = [{"op": "click", "target_label": c} for c in self.listed]
+            if len(one) == 1 and not boxes and not self.failed(one):
+                return "c1", ("act", {"steps": one})        # one button: that is the way on
         text = self.ask(heat)
         words = misplaced(text, self.listed) if SHORT else ""
         if words:
             fields = [c for c in self.listed if c.startswith("Edit:") and not re.search(r"address and search", c, re.I)]
             if len(fields) == 1:
-                return text, ("act", {"steps": [{"op": "click", "target_label": fields[0]}, {"op": "type", "text": words}]})
+                return text, ("act", {"steps": [{"op": "click", "target_label": fields[0]}, {"op": "type", "text": words},
+                                                *([{"op": "key", "keys": "enter"}] if self.quiz else [])]})
             if not fields:
                 kept, self.notes = self.notes, self.notes + [
                     "This screen has NO text field now, so nothing can be typed. Click the button that goes on to the next part, "
@@ -600,7 +649,7 @@ class Session:
             self.wake.clear()
             start = time.perf_counter()
             if await self.reached():
-                _won[self.goal] = time.monotonic()
+                _won[self.goal] = _won[self.asked] = time.monotonic()
                 have = next((str(t) for t in self.screen if counted(self.goal, [t])), "")
                 text = f'done "Reached it{": " + have.replace(" | ", " ") if have else ""}."'
                 got = parse_short(text, self.listed)
@@ -617,6 +666,8 @@ class Session:
                     at = got[1]["steps"].index(mine)        # Enter sends it: the button may not be on the list yet
                     got[1]["steps"] = got[1]["steps"][:at + 1] + [{"op": "key", "keys": "enter"}]
                     self.tried.add(better.lower())
+                elif not mine["text"]:
+                    got = None
             self.stuck = getattr(self, "stuck", 0)
             if SHORT and got and got[0] == "act" and self.failed(got[1]["steps"]) and self.stuck < 3:
                 self.stuck += 1
@@ -629,6 +680,7 @@ class Session:
             self.log(f"[nyx-1 brain] {took} ms | {(thought if got else text)[:300]!r}")
             if (run := runlog.current()) is not None:
                 run.event("nyx1", ms=took, wrote=text[:2000], read=self.prompt()[-1]["content"][:20000])
+            self.remember()
             if got is None:
                 self.misses += 1
                 if self.misses < 3:

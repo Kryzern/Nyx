@@ -469,6 +469,22 @@ def closest_label(label: str, candidates):
     return best[2]
 
 
+# Apps that send a key to the panel under the REAL mouse. Everywhere else the key goes to the focused window, and moving
+# the user's own cursor at every key press only grabbed it from their hand (12-24: every Enter in Chrome).
+_POINTER_KEY_CLASSES = ("GHOST_WindowClass", "UnrealWindow", "UnityContainerWndClass")
+
+
+def _keys_follow_pointer(root: int) -> bool:
+    mode = os.environ.get("SLIP_KEY_POINTER", "1")
+    if mode in ("0", "all"):
+        return mode == "all"
+    try:
+        import win32gui
+        return win32gui.GetClassName(root) in _POINTER_KEY_CLASSES
+    except Exception:
+        return False
+
+
 @dataclass(frozen=True, slots=True)
 class TurnRecord:
     turn: int
@@ -1097,7 +1113,7 @@ class ClosedLoopAgent:
             held = getattr(spec, "hold_ms", 0)
             def action(k=normalize_keys(spec.keys), h=held, ml=ml, mt=mt):
                 cmds = [f"keyhold {h} {k}" if h else f"key {k}"]
-                if (root and os.environ.get("SLIP_KEY_POINTER", "1") != "0"
+                if (root and _keys_follow_pointer(root)
                         and not getattr(self.desk, "background", False)):
                     # Apps like Blender send a shortcut to the panel under the mouse, not to
                     # the focused window: with the pointer outside, Shift+A did nothing (12-19).
