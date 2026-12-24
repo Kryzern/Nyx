@@ -414,6 +414,7 @@ class Session:
         self.did: list[str] = []
         self.earlier: dict[str, str] = {}                   # page address -> what it said
         self.been: dict[tuple[str, str], tuple] = {}        # (screen, step) -> how often, and how far he was
+        self.circles = 0
         self.last, self.notes, self.past = "", [], ""
         self.thoughts: list[str] = []                       # his own notes: "# Orrin 187 m, Vessa 341 m"
         self.open: tuple[str, str] | None = None            # the call that waits for its result
@@ -647,7 +648,7 @@ class Session:
         what = "; ".join(map(_step, steps))
         if any(d.startswith(what + " -> ") and ("nothing new" in d or "DID NOT WORK" in d) for d in self.did[-3:]):
             return True
-        if PLAN and all(s.get("op") == "click" for s in steps):       # the same click on the same screen: he goes in a circle
+        if PLAN and all(s.get("op") in ("click", "scroll") for s in steps):   # the same step on the same screen: he goes in a circle
             times, then = self.been.get(self.place(what), (0, None))
             if times >= 3 or times and then == self.gained():
                 return True
@@ -815,7 +816,8 @@ class Session:
                 continue
             if SHORT and got and got[0] == "act" and not self.home:
                 what = "; ".join(map(_step, got[1]["steps"]))
-                if sum(d.startswith(what + " -> ") and ("nothing new" in d or "DID NOT WORK" in d) for d in self.did) >= 2:
+                self.circles += PLAN and self.failed(got[1]["steps"])          # told three times, and he does it all the same
+                if sum(d.startswith(what + " -> ") and ("nothing new" in d or "DID NOT WORK" in d) for d in self.did) >= 2 or self.circles >= 4:
                     got = ("done", {"summary": f"I got stuck: '{what[:120]}' changes nothing here, so I stopped."})
             self.stuck = 0
             self.log(f"[nyx-1 brain] {took} ms | {(thought if got else text)[:300]!r}")

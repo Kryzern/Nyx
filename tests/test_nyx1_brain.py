@@ -85,6 +85,10 @@ class Circles(unittest.TestCase):
             s.open = ("act", "click Tab:Forum")
             s.result("act", {"screen_text_now": pages[0], "text_changed": {"appeared": ["Forum"]}})
             self.assertTrue(s.failed(step))
+            down = [{"op": "scroll", "scroll_delta": -5}]
+            self.assertFalse(s.failed(down))
+            s.been[s.place("; ".join(map(b._step, down)))] = (1, s.gained())
+            self.assertTrue(s.failed(down))
             s.thoughts.append("most replies: Kite, 18")
             self.assertFalse(s.failed(step))
         finally:
