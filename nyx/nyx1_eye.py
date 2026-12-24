@@ -93,6 +93,27 @@ def point(root: int, words: str, rough: tuple[int, int] | None = None) -> tuple[
     return rough if rough is not None and apart <= SAME else spot
 
 
+_set: dict[str, str] = {}
+
+
+def switches(brain: bool) -> None:
+    """The settings nyx-1 was taught with ("env" in results/nyx1.json) hold only while he is the brain. What is already set in
+    the environment wins, and another brain in the same process gets none of them."""
+    for k, v in list(_set.items()):
+        if os.environ.get(k) == v:
+            del os.environ[k]
+        del _set[k]
+    if not brain:
+        return
+    try:
+        want = json.loads(HOW.read_text(encoding="utf8")).get("env") or {}
+    except (OSError, ValueError):
+        return
+    for k, v in want.items():
+        if k not in os.environ:
+            os.environ[k] = _set[k] = str(v)
+
+
 def start() -> int:
     if running():
         return 0

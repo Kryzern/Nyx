@@ -8609,6 +8609,8 @@ async def _run_cli(args: argparse.Namespace) -> int:
             resume: dict[str, Any] | None = None
             spent = {"tokens": 0, "calls": 0}
             local = brain == _brains.NYX1 and not voice
+            import nyx1_eye
+            nyx1_eye.switches(local)
             if local:
                 import contextlib
                 import nyx1_brain
