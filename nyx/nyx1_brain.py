@@ -191,7 +191,7 @@ def parse_short(text: str, controls: list[str]) -> tuple[str, dict[str, Any]] | 
         said = m["q"].strip()
         quoted = re.match(r'"(.*?)"(?:\s|$)', said) or re.match(r'"(.*)"', said)
         said = quoted[1] if quoted else said.strip('"') if m["w"] or m["x"] else ""      # words after "c4" are only talk
-        if not said and m["op"] and m["op"].lower() == "c" and re.fullmatch(r"\S{2,}", m["q"].strip()) and (name(m["n"]) or "").startswith("Edit:"):
+        if not said and m["op"] and m["op"].lower() == "c" and re.fullmatch(r'(?!"+$)\S{2,}', m["q"].strip()) and (name(m["n"]) or "").startswith("Edit:"):
             said = m["q"].strip()                           # one word for a field, without the quotes
         if m["w"]:
             w = m["w"].lower()

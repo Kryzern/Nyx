@@ -64,6 +64,12 @@ class Short(unittest.TestCase):
         self.assertEqual(self.ops('c3\ndone "saved"'), [("click", "Btn:Save")])       # he sees the result first
 
 
+class Empty(unittest.TestCase):
+    def test_empty_quotes_clear_the_field(self):
+        steps = parse_short('c1 ""\nc2', ["Edit:Search", "Btn:Go"])[1]["steps"]
+        self.assertEqual([x.get("keys") or x.get("target_label") for x in steps], ["Edit:Search", "ctrl+a", "backspace", "Btn:Go"])
+
+
 class Memory(unittest.TestCase):
     def test_what_was_asked_before(self):
         s = Session("start a new game and get to it")
