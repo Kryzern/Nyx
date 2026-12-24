@@ -540,7 +540,9 @@ class Session:
         if what.startswith("key "):
             what = "k " + " ".join(w[4:] for w in what.split("; "))           # as he writes it himself
             self.moved = True
-        self.did.append(f"{what} -> " + ((f"worked, now: {'; '.join(came)[:220]}" if came else "nothing new appeared") if ok else
+        # Nyx itself puts an address into a new tab (ctrl+t). Untold, he went on opening one after the other (12-24, 2048).
+        fresh = "worked in a new tab" if ok and "key(ctrl+t)" in str(r.get("steps")) and "ctrl+t" not in what else "worked"
+        self.did.append(f"{what} -> " + ((f"{fresh}, now: {'; '.join(came)[:220]}" if came else "nothing new appeared") if ok else
                                          "DID NOT WORK: " + str(r.get("message") or r.get("reason") or r.get("status") or "")[:320]))
         for k in ("goal", "done_so_far", "window_when_asked", "next", "screen", "steps", "ok", "text_cursor", "focused_now",
                   "other_tabs_last_read", "grid_on_screen"):
@@ -637,6 +639,8 @@ class Session:
         return fresh()
 
     def place(self, what: str) -> tuple[str, str]:
+        if what == "click Btn:New Tab":                     # the address says where he is: the rest of the window (extensions,
+            return self.page(self.screen), what             # the list of tabs) keeps changing. Going back to a tab is often right
         return "\n".join([self.page(self.screen), *self.said(self.screen)]), what
 
     def gained(self) -> tuple[int, int]:
@@ -810,7 +814,7 @@ class Session:
             if SHORT and got and got[0] == "act" and self.failed(got[1]["steps"]) and self.stuck < 3:
                 self.stuck += 1
                 self.misses = max(1, self.misses)           # .5 of freedom, and a picture
-                self.notes = [f"'{'; '.join(map(_step, got[1]['steps']))[:160]}' was already tried and did not help. Do something different."]
+                self.notes = [f"'{'; '.join(map(_step, got[1]['steps']))[:160]}' was already tried and did not help. Do something different, or answer done if the request is met."]
                 self.log(f"[nyx-1 brain] {took} ms | same as before, asking again")
                 self.wake.set()
                 continue

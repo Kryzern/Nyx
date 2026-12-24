@@ -95,6 +95,27 @@ class Circles(unittest.TestCase):
             b.PLAN = was
 
 
+class NewTabs(unittest.TestCase):
+    def test_he_is_told_about_a_new_tab_and_does_not_open_more(self):
+        import nyx1_brain as b
+        was, b.PLAN = b.PLAN, True
+        try:
+            s = Session("open a new tab with 2048", lambda *_: None)
+            s.screen = ['Address and search bar = "x.com"', "Home"]
+            s.open = ("act", "click Edit:Address and search bar; type 2048; key enter")
+            s.result("act", {"ok": True, "steps": ["key(ctrl+t):advanced", "type('2048'):advanced"], "screen_text_now": ['Address and search bar = "play2048.co"', "SCORE"],
+                             "text_changed": {"appeared": ["SCORE"]}})
+            self.assertIn("worked in a new tab, now: SCORE", s.did[-1])
+            new = [{"op": "click", "target_label": "Btn:New Tab"}]
+            self.assertFalse(s.failed(new))
+            s.open = ("act", "click Btn:New Tab")
+            s.result("act", {"ok": True, "screen_text_now": ['Address and search bar = ""', "Ask Google"], "text_changed": {"appeared": ["Ask Google"]}})
+            s.screen = ['Address and search bar = "play2048.co"', "SCORE", "an extension said something else"]
+            self.assertTrue(s.failed(new))
+        finally:
+            b.PLAN = was
+
+
 class Memory(unittest.TestCase):
     def test_what_was_asked_before(self):
         s = Session("start a new game and get to it")
