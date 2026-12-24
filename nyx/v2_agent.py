@@ -1011,8 +1011,24 @@ class ClosedLoopAgent:
             lab = spec.target_label or ""
             field = lab.split(":", 1)[1].strip() if lab.lower().startswith(("edit:", "cmb:")) else None
 
+            around = sorted((tuple(int(v) for v in k.bounds) for k in candidates or []
+                             if k.bounds and k.bounds[0] <= pt[0] < k.bounds[2] and k.bounds[1] <= pt[1] < k.bounds[3]),
+                            key=lambda q: (q[2] - q[0]) * (q[3] - q[1]))
+            box = around[0] if around and resolved_uniquely and root else None
+            inner = [q for q in (tuple(int(v) for v in k.bounds) for k in candidates or [] if k.bounds)
+                     if box and q != box and box[0] <= q[0] and box[1] <= q[1] and q[2] <= box[2] and q[3] <= box[3]]
+
             def _click(c=cmd, p=local, f=field):
                 self.desk.expect_field = f
+                if box and os.environ.get("SLIP_BESIDE_POPUP", "1") != "0":
+                    # Looked at now, not when the steps were planned: typing the user name is what opens the bubble.
+                    try:
+                        import bg_input
+                        at = (p[0] + ml, p[1] + mt)
+                        to = bg_input.beside_popup(at, box, bg_input.popup_rects(root), inner)
+                        p = (to[0] - ml, to[1] - mt)
+                    except Exception:
+                        pass
                 return self._run_desk([f"{c} {p[0]} {p[1]}"], root)
             return Step(
                 name=f"agent_{spec.op}_{obs.scene_id}_{index}",
