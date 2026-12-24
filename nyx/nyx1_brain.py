@@ -608,7 +608,7 @@ class Session:
     # What Nyx reads -------------------------------------------------------------------------------------------------
     def decide(self, heat: float) -> tuple[str, tuple[str, dict[str, Any]] | None]:
         """His next command. Words aimed at a button go to the page's one field, or he is asked again without them."""
-        if SHORT and self.home and self.fields:
+        if SHORT and self.home and self.fields and _host(self.page(self.screen)) == self.home:
             self.prompt()
             if not self.listed:                             # between two rounds there is nothing to press: no need to ask him
                 return "wait 1", ("wait", {"seconds": 1.0})

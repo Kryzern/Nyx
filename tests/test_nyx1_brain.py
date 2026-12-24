@@ -174,6 +174,9 @@ class Memory(unittest.TestCase):
             got = b.decide(0.)[1]
             self.assertEqual([x["op"] for x in got[1]["steps"]], ["click", "type"])
             self.assertEqual(b.think_up(), "Lena")
+            b.screen, b.controls = ['Address and search bar = "shop.test"', "Buy"], ["Edit:Address and search bar", "Tab:Game"]
+            b.ask = lambda heat: "c2"                                        # thrown onto a shop: no answers there, go back
+            self.assertEqual(b.decide(0.)[0], "c2")
 
     def test_the_last_check_agrees(self):
         _won["g"] = time.monotonic()
